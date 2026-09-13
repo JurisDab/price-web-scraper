@@ -6,8 +6,10 @@ from typing import Optional
 # digits, a comma or dot, then 1-2 more digits, anywhere in the string.
 _PRICE_RE = re.compile(r"(\d+)[.,](\d{1,2})\b")
 
-# Matches "-25%", "35 %", "-35"
-_PERCENT_RE = re.compile(r"(\d+)\s*%?")
+# Matches "-25%", "35 %" — % is required, not optional: Varle's discount
+# badge sometimes reads "-127 €" (a flat euro amount off, not a percent),
+# and an optional % here silently misread that as a 127% discount.
+_PERCENT_RE = re.compile(r"(\d+)\s*%")
 
 
 def parse_price_text(text: Optional[str]) -> Optional[Decimal]:

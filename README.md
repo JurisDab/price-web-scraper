@@ -21,17 +21,37 @@ the data.
 
 ## Setup
 
-**Quick start** — `./dev {start|stop|status}` runs Postgres, the scraper
-service, the API, and the dashboard together as one command (needs Docker,
-Go, Python's venv, and `npm install` already done once in `dashboard/`).
-`start` is idempotent — safe to re-run, skips anything already up. `stop`
-leaves Postgres running (a persistent local dependency, not something to
-tear down each session); `docker compose down` for that separately. Logs
-land in `.dev/logs/`. On Windows, stopping actually kills by port rather
-than by the pid it launched with — `npx`/`npm run` spawn the real server
-as a separate process Windows won't let a parent pid signal, so pid-based
-kill alone left orphaned processes holding the port more than once while
-building this.
+**Quick start** — `./dev {start|stop|status|logs [scraper|api|dashboard]}`
+runs Postgres, the scraper service, the API, and the dashboard together as
+one command (needs Docker, Go, Python's venv, and `npm install` already
+done once in `dashboard/`). `start` is idempotent — safe to re-run, skips
+anything already up. `stop` leaves Postgres running (a persistent local
+dependency, not something to tear down each session); `docker compose
+down` for that separately. Logs land in `.dev/logs/`.
+
+Two Windows-specific things this works around, both discovered the hard
+way while building it:
+- **Processes are tracked by the port they listen on, not by pid.** Under
+  Git Bash/MSYS, bash's `$!` doesn't reliably correspond to the real Win32
+  pid of a spawned child — `go run`, `npm run`, and `npx` all launch the
+  actual server as a separate process from the one bash thinks it started,
+  so pid-based tracking silently failed to stop everything. `netstat` +
+  `taskkill /T` against the actual port is what actually works.
+- **Services launch via PowerShell's `Start-Process`, not bash `&`.** A
+  plain `&` job stays attached to the invoking console — closing that
+  terminal kills it despite being "backgrounded." This also sidesteps a
+  second issue: bash's own translated view of `PATH` and PowerShell's
+  aren't always the same thing on Windows, so a tool `where.exe go` finds
+  fine can still come back "not found" to bash's own PATH search. Letting
+  PowerShell resolve and launch `go`/`npm.cmd` avoids relying on bash's
+  version of PATH being right at all.
+- **Path translation handles both Git Bash/MSYS and WSL.** Plain `bash` on
+  Windows can mean either depending on what's installed — MSYS represents
+  `C:\Users\...` as `/c/Users/...`, WSL as `/mnt/c/Users/...` — and
+  PowerShell needs the real Windows form for either. The script converts
+  both rather than assuming one; getting this wrong is what "Cannot find
+  path 'C:\mnt\c\Users\...'" from `Start-Process` means if you ever see it
+  from a variant of this script.
 
 Everything below is what that script automates, for running pieces
 individually or understanding what's actually happening.
@@ -121,6 +141,10 @@ terminal output.
   `{title, price, currency, in_stock}`. What the Go API's `scrapeclient` calls.
 - `GET /products/{id}/alerts` — alerts for one product
 - `GET /alerts` — alerts across all products, most recent first
+- `GET /listings/{site_type}` — every current deal on that site's
+  deals-listing page (browse, not track — see "Browse deals" below).
+  Proxies to `GET /listings/{site_type}` on the Python service, which
+  calls the adapter's listing `scrape()` rather than `scrape_product()`.
 
 ## Scheduler
 
@@ -201,6 +225,13 @@ detail), no charting library, no CSS framework.
   that snaps to the nearest data point. Colors come from a
   colorblind-safe validated palette (light/dark both handled via
   `prefers-color-scheme`), not picked by eye.
+- **Browse deals** — a second tab, for when you don't already have a
+  specific product URL: pick a site, see everything currently on its
+  deals-listing page (`GET /listings/{site_type}`), and one-click "Track"
+  any item straight into the tracked-products list via the same
+  `createProduct` call the manual add-product form uses. Turns "you must
+  already know the exact URL" (the only way to add a product otherwise —
+  there's no catalog search) into "discover it, then track it."
 
 Verified live end-to-end through the actual browser (Playwright, driving
 the real running dashboard against the real API): added a product through
@@ -210,7 +241,17 @@ again to get a real two-point line, and confirmed the hover tooltip
 reports the correct value and timestamp at the nearest point. Also
 watched a real `all_time_low` alert appear in the UI from an actual
 scrape (two scrapes at the same live price both counted as the lowest
-ever recorded).
+ever recorded). For Browse deals: loaded real current deals for all four
+sites, clicked "Track" on one, and confirmed it appeared correctly in
+Tracked products as `pending_first_scrape` — the same flow the manual
+form produces.
+
+Building this also caught a real parsing bug, now fixed with a regression
+test: Varle's discount badge sometimes reads a flat euro amount off
+("-127 €") instead of a percentage, and `parse_discount_pct`'s regex had
+`%` as optional, so it silently misread a €127 discount as "-127%" in the
+UI. `%` is required now — that case correctly returns no discount
+percentage instead of a wrong one.
 
 ## Tests
 

@@ -5,9 +5,13 @@ import { ProductList } from "./components/ProductList";
 import { AddProductForm } from "./components/AddProductForm";
 import { ProductDetail } from "./components/ProductDetail";
 import { AlertsList } from "./components/AlertsList";
+import { BrowseDeals } from "./components/BrowseDeals";
 import "./App.css";
 
+type Tab = "tracked" | "browse";
+
 export default function App() {
+  const [tab, setTab] = useState<Tab>("tracked");
   const [products, setProducts] = useState<Product[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -45,20 +49,37 @@ export default function App() {
         />
       ) : (
         <>
-          <section>
-            <h2>Add a product</h2>
-            <AddProductForm onCreated={refresh} />
-          </section>
+          <nav className="tabs">
+            <button className={`tab ${tab === "tracked" ? "tab-active" : ""}`} onClick={() => setTab("tracked")}>
+              Tracked products
+            </button>
+            <button className={`tab ${tab === "browse" ? "tab-active" : ""}`} onClick={() => setTab("browse")}>
+              Browse deals
+            </button>
+          </nav>
 
-          <section>
-            <h2>Tracked products</h2>
-            <ProductList products={products} onSelect={setSelectedId} />
-          </section>
+          {tab === "tracked" ? (
+            <>
+              <section>
+                <h2>Add a product</h2>
+                <AddProductForm onCreated={refresh} />
+              </section>
 
-          <section>
-            <h2>Recent alerts</h2>
-            <AlertsList alerts={alerts} />
-          </section>
+              <section>
+                <h2>Tracked products</h2>
+                <ProductList products={products} onSelect={setSelectedId} />
+              </section>
+
+              <section>
+                <h2>Recent alerts</h2>
+                <AlertsList alerts={alerts} />
+              </section>
+            </>
+          ) : (
+            <section>
+              <BrowseDeals onTracked={refresh} />
+            </section>
+          )}
         </>
       )}
     </div>

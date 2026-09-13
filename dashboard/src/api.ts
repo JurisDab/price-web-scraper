@@ -1,4 +1,4 @@
-import type { Alert, Product, ProductDetail, Snapshot } from "./types";
+import type { Alert, Deal, Product, ProductDetail, Snapshot } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:8080";
 
@@ -35,4 +35,8 @@ export function scrapeProduct(id: string): Promise<Snapshot> {
 
 export function listAlerts(): Promise<Alert[]> {
   return request("/alerts");
+}
+
+export function listDeals(siteType: string): Promise<Deal[]> {
+  return request(`/listings/${siteType}`);
 }

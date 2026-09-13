@@ -18,6 +18,17 @@ type Result struct {
 	InStock  bool    `json:"in_stock"`
 }
 
+type Deal struct {
+	Title       string   `json:"title"`
+	URL         string   `json:"url"`
+	Price       float64  `json:"price"`
+	Currency    string   `json:"currency"`
+	InStock     *bool    `json:"in_stock"`
+	OldPrice    *float64 `json:"old_price"`
+	DiscountPct *int     `json:"discount_pct"`
+	ImageURL    *string  `json:"image_url"`
+}
+
 type Client struct {
 	baseURL    string
 	httpClient *http.Client
@@ -67,4 +78,28 @@ func (c *Client) Scrape(ctx context.Context, url, siteType string) (Result, erro
 		return Result{}, fmt.Errorf("decoding scraper response: %w", err)
 	}
 	return result, nil
+}
+
+func (c *Client) ListDeals(ctx context.Context, siteType string) ([]Deal, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/listings/"+siteType, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("scraper service request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("scraper service returned %d: %s", resp.StatusCode, respBody)
+	}
+
+	var deals []Deal
+	if err := json.NewDecoder(resp.Body).Decode(&deals); err != nil {
+		return nil, fmt.Errorf("decoding scraper response: %w", err)
+	}
+	return deals, nil
 }

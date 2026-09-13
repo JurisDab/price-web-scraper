@@ -40,6 +40,13 @@ def test_parse_discount_pct_no_number_returns_none():
     assert parse_discount_pct("Nauja kaina") is None
 
 
+def test_parse_discount_pct_euro_amount_off_is_not_a_percent():
+    # Regression: Varle's discount badge sometimes reads "-127 €" (a flat
+    # euro amount off), not a percentage — an earlier version of this regex
+    # made "%" optional and misread this as a 127% discount.
+    assert parse_discount_pct("-127 €") is None
+
+
 def test_compute_discount_pct_normal_case():
     assert compute_discount_pct(Decimal("75.00"), Decimal("100.00")) == 25
 

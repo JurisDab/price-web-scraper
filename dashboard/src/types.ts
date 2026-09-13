@@ -42,4 +42,15 @@ export interface ProductDetail extends Product {
   alerts: Alert[];
 }
 
+export interface Deal {
+  title: string;
+  url: string;
+  price: number;
+  currency: string;
+  in_stock: boolean | null;
+  old_price: number | null;
+  discount_pct: number | null;
+  image_url: string | null;
+}
+
 export const SITE_TYPES = ["varle", "skytech", "baitukas", "topocentras"] as const;

@@ -39,7 +39,7 @@ func main() {
 	go sched.Run(ctx)
 
 	mux := http.NewServeMux()
-	registerRoutes(mux, products, snapshots, alerts, scrapeSvc)
+	registerRoutes(mux, products, snapshots, alerts, scrapeSvc, scraper)
 
 	srv := &http.Server{Addr: ":8080", Handler: withCORS(mux)}
 
@@ -63,10 +63,6 @@ func main() {
 	}
 }
 
-// withCORS lets the dashboard (a browser page served from a different
-// origin, e.g. Vite's dev server on :5173) call this API — without it,
-// the browser blocks the response before JS ever sees it, regardless of
-// what the API itself returns.
 func withCORS(next http.Handler) http.Handler {
 	origin := os.Getenv("DASHBOARD_ORIGIN")
 	if origin == "" {
@@ -84,13 +80,14 @@ func withCORS(next http.Handler) http.Handler {
 	})
 }
 
-func registerRoutes(mux *http.ServeMux, products *product.Repository, snapshots *snapshot.Repository, alerts *alert.Repository, scrapeSvc *scrapeservice.Service) {
+func registerRoutes(mux *http.ServeMux, products *product.Repository, snapshots *snapshot.Repository, alerts *alert.Repository, scrapeSvc *scrapeservice.Service, scraper *scrapeclient.Client) {
 	mux.HandleFunc("POST /products", createProductHandler(products))
 	mux.HandleFunc("GET /products", listProductsHandler(products))
 	mux.HandleFunc("GET /products/{id}", getProductHandler(products, snapshots, alerts))
 	mux.HandleFunc("POST /products/{id}/scrape", scrapeProductHandler(products, scrapeSvc))
 	mux.HandleFunc("GET /products/{id}/alerts", listProductAlertsHandler(products, alerts))
 	mux.HandleFunc("GET /alerts", listAlertsHandler(alerts))
+	mux.HandleFunc("GET /listings/{site_type}", listDealsHandler(scraper))
 }
 
 func createProductHandler(products *product.Repository) http.HandlerFunc {
@@ -211,6 +208,24 @@ func scrapeProductHandler(products *product.Repository, scrapeSvc *scrapeservice
 		}
 
 		writeJSON(w, http.StatusCreated, s)
+	}
+}
+
+func listDealsHandler(scraper *scrapeclient.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		siteType := r.PathValue("site_type")
+
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+
+		deals, err := scraper.ListDeals(ctx, siteType)
+		if err != nil {
+			log.Printf("listing deals for %s: %v", siteType, err)
+			http.Error(w, "failed to list deals", http.StatusBadGateway)
+			return
+		}
+
+		writeJSON(w, http.StatusOK, deals)
 	}
 }
 
