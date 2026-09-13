@@ -1,130 +1,140 @@
 #!/usr/bin/env bash
-# Dev convenience script: start/stop/status for the whole stack (Postgres,
-# the Python scraper service, the Go API, and the dashboard) as one command.
+# Dev control script: Postgres (Docker) plus the scraper (FastAPI), API
+# (Go), and dashboard (Vite) as background processes.
 #
-# Usage: ./dev {start|stop|status}
-set -euo pipefail
+# Processes are tracked by the port they listen on, not by PID: on Windows,
+# bash's `$!` under Git Bash/MSYS does not reliably correspond to the real
+# Win32 PID of a spawned child (go run, npm run, npx all launch the real
+# server as a separate process), so PID-based tracking silently fails to
+# kill everything. Port-based lookup via `netstat` + `taskkill /T` is what
+# actually works here.
+#
+# Services are launched via PowerShell's Start-Process rather than bash
+# `&`: a plain `&` job stays attached to the invoking console on Windows,
+# so closing that terminal kills it even though it was backgrounded —
+# Start-Process creates a genuinely independent process. It also means
+# *PowerShell* resolves executable names like `go`/`npm.cmd`, not bash —
+# bash's own translated view of PATH and PowerShell's aren't always the
+# same thing on Windows, which is why a tool `where.exe` finds fine can
+# still come back "not found" to bash's own PATH search.
+#
+# Usage:
+#   ./dev start     Start Postgres + scraper + API + dashboard
+#   ./dev stop      Stop everything (Postgres left running — see below)
+#   ./dev status    Show what's running
+#   ./dev logs [scraper|api|dashboard]   Tail logs (default: all)
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STATE_DIR="$ROOT/.dev"
-LOG_DIR="$STATE_DIR/logs"
+set -u
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT_DIR"
+
+to_win_path() {
+  printf '%s' "$1" \
+    | sed -E 's#^/mnt/([a-zA-Z])(/|$)#\U\1:\2#' \
+    | sed -E 's#^/([a-zA-Z])(/|$)#\U\1:\2#'
+}
+WIN_ROOT="$(to_win_path "$ROOT_DIR")"
+LOG_DIR="$ROOT_DIR/.dev/logs"
 mkdir -p "$LOG_DIR"
 
 POSTGRES_CONTAINER="price-web-scraper-postgres-1"
 DATABASE_URL="postgres://user:pass@localhost:5434/pricetracker?sslmode=disable"
+SCRAPER_PORT=8000
+API_PORT=8080
+DASHBOARD_PORT=5173
 
-venv_python() {
-  if [ -f "$ROOT/scraper/.venv/Scripts/python.exe" ]; then
-    echo "$ROOT/scraper/.venv/Scripts/python.exe"
+venv_python_win() {
+  if [ -f "$ROOT_DIR/scraper/.venv/Scripts/python.exe" ]; then
+    echo "${WIN_ROOT}/scraper/.venv/Scripts/python.exe"
   else
-    echo "$ROOT/scraper/.venv/bin/python"
+    echo "${WIN_ROOT}/scraper/.venv/bin/python"
   fi
 }
 
-pid_file() { echo "$STATE_DIR/$1.pid"; }
-
-is_running() {
-  local pidfile
-  pidfile="$(pid_file "$1")"
-  [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null
+start_detached() {
+  local file_path="$1" args="$2" work_dir="$3" log_name="$4" extra_env="${5:-}"
+  local arg_list=""
+  [ -n "$args" ] && arg_list="-ArgumentList '${args}'"
+  powershell.exe -NoProfile -Command \
+    "${extra_env} Start-Process -FilePath '${file_path}' ${arg_list} -WorkingDirectory '${work_dir}' -WindowStyle Hidden -RedirectStandardOutput '${WIN_ROOT}/.dev/logs/${log_name}.log' -RedirectStandardError '${WIN_ROOT}/.dev/logs/${log_name}.err.log'"
 }
 
-# Kills whatever process is actually listening on a port, via Windows
-# itself rather than a Unix process tree. Needed because on Windows, `npx`
-# (and some other Node wrappers) launch the real server as a *separate*
-# node.exe child that isn't in the parent's signalable process group —
-# killing the pid we captured leaves that child running and the port
-# still held. Killing by port is what actually stops it, and is a safe
-# no-op if nothing's listening.
-kill_port() {
+port_pids() {
   local port="$1"
-  powershell -NoProfile -Command \
-    "Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id \$_.OwningProcess -Force -ErrorAction SilentlyContinue }" \
-    >/dev/null 2>&1 || true
+  netstat.exe -ano 2>/dev/null | grep -E "LISTENING" | grep -E ":${port}[[:space:]]" | awk '{print $NF}' | sort -u
 }
 
-stop_one() {
-  local name="$1" port="$2"
-  local pidfile
-  pidfile="$(pid_file "$name")"
-  if [ -f "$pidfile" ]; then
-    local pid
-    pid="$(cat "$pidfile")"
-    kill "$pid" 2>/dev/null || true
-    sleep 1
-    kill -9 "$pid" 2>/dev/null || true
-    rm -f "$pidfile"
+is_port_open() {
+  [ -n "$(port_pids "$1")" ]
+}
+
+kill_port() {
+  local port="$1" name="$2"
+  local pids
+  pids="$(port_pids "$port")"
+  if [ -z "$pids" ]; then
+    echo "  $name not running (nothing listening on :$port)"
+    return
   fi
-  kill_port "$port"
+  local pid
+  for pid in $pids; do
+    taskkill.exe //PID "$pid" //T //F >/dev/null 2>&1
+  done
   echo "  $name stopped"
-}
-
-status_one() {
-  local name="$1" url="$2"
-  if is_running "$name"; then
-    echo "  $name: running (pid $(cat "$(pid_file "$name")")) — $url"
-  else
-    echo "  $name: stopped"
-  fi
 }
 
 cmd_start() {
   echo "Starting Postgres..."
-  (cd "$ROOT" && docker compose up -d)
+  if ! docker compose up -d; then
+    echo "Could not start Postgres. Is Docker Desktop running?"
+    exit 1
+  fi
   echo "Waiting for Postgres..."
   until [ "$(docker inspect -f '{{.State.Health.Status}}' "$POSTGRES_CONTAINER" 2>/dev/null)" = "healthy" ]; do
     sleep 1
   done
   echo "  postgres: healthy"
 
-  if is_running scraper; then
-    echo "  scraper already running (pid $(cat "$(pid_file scraper)"))"
+  if is_port_open "$SCRAPER_PORT"; then
+    echo "  scraper already running on :$SCRAPER_PORT"
   else
     echo "Starting scraper service..."
-    ( cd "$ROOT/scraper" && "$(venv_python)" -m uvicorn app.main:app --port 8000 ) > "$LOG_DIR/scraper.log" 2>&1 &
-    echo $! > "$(pid_file scraper)"
-    echo "  scraper started (pid $(cat "$(pid_file scraper)"))"
+    start_detached "$(venv_python_win)" "-m uvicorn app.main:app --port ${SCRAPER_PORT}" "${WIN_ROOT}/scraper" "scraper"
   fi
 
-  if is_running api; then
-    echo "  api already running (pid $(cat "$(pid_file api)"))"
+  if is_port_open "$API_PORT"; then
+    echo "  api already running on :$API_PORT"
   else
-    echo "Building and starting API..."
-    # A compiled binary run directly, not `go run`, so the pid we capture
-    # is the actual server process — `go run` spawns a child process and
-    # killing the parent doesn't reliably kill it, which left orphaned
-    # processes holding :8080 more than once while building this project.
-    (cd "$ROOT/api" && go build -o "$STATE_DIR/api-bin.exe" ./cmd/server)
-    ( cd "$ROOT/api" && DATABASE_URL="$DATABASE_URL" "$STATE_DIR/api-bin.exe" ) > "$LOG_DIR/api.log" 2>&1 &
-    echo $! > "$(pid_file api)"
-    echo "  api started (pid $(cat "$(pid_file api)"))"
+    echo "Building API..."
+    if ! powershell.exe -NoProfile -Command "Set-Location '${WIN_ROOT}/api'; go build -o '${WIN_ROOT}/.dev/api-bin.exe' ./cmd/server"; then
+      echo "Go build failed — see above."
+      exit 1
+    fi
+    echo "Starting API..."
+    start_detached "${WIN_ROOT}/.dev/api-bin.exe" "" "${WIN_ROOT}/api" "api" "\$env:DATABASE_URL='${DATABASE_URL}';"
   fi
 
-  if is_running dashboard; then
-    echo "  dashboard already running (pid $(cat "$(pid_file dashboard)"))"
+  if is_port_open "$DASHBOARD_PORT"; then
+    echo "  dashboard already running on :$DASHBOARD_PORT"
   else
     echo "Starting dashboard..."
-    # Same reasoning as the API: `npx vite` execs vite directly, `npm run
-    # dev` would spawn it as a child of npm and be just as unreliable to
-    # stop by pid.
-    ( cd "$ROOT/dashboard" && npx --no-install vite ) > "$LOG_DIR/dashboard.log" 2>&1 &
-    echo $! > "$(pid_file dashboard)"
-    echo "  dashboard started (pid $(cat "$(pid_file dashboard)"))"
+    start_detached "npm.cmd" "run dev" "${WIN_ROOT}/dashboard" "dashboard"
   fi
 
   echo
-  echo "Dashboard:  http://localhost:5173"
-  echo "API:        http://localhost:8080"
-  echo "Scraper:    http://localhost:8000"
+  echo "Dashboard:  http://localhost:${DASHBOARD_PORT}"
+  echo "API:        http://localhost:${API_PORT}"
+  echo "Scraper:    http://localhost:${SCRAPER_PORT}"
   echo
-  echo "Logs in $LOG_DIR/. Run './dev status' or './dev stop' any time."
+  echo "Logs in .dev/logs/ (or './dev logs'). Run './dev stop' when done."
 }
 
 cmd_stop() {
   echo "Stopping dev services..."
-  stop_one dashboard 5173
-  stop_one api 8080
-  stop_one scraper 8000
+  kill_port "$DASHBOARD_PORT" "dashboard"
+  kill_port "$API_PORT" "api"
+  kill_port "$SCRAPER_PORT" "scraper"
   echo "(Postgres left running — 'docker compose down' to stop it too.)"
 }
 
@@ -136,17 +146,27 @@ cmd_status() {
     echo "  not running"
   fi
   echo "Services:"
-  status_one scraper "http://localhost:8000"
-  status_one api "http://localhost:8080"
-  status_one dashboard "http://localhost:5173"
+  if is_port_open "$SCRAPER_PORT"; then echo "  scraper:   running on :$SCRAPER_PORT"; else echo "  scraper:   stopped"; fi
+  if is_port_open "$API_PORT"; then echo "  api:       running on :$API_PORT"; else echo "  api:       stopped"; fi
+  if is_port_open "$DASHBOARD_PORT"; then echo "  dashboard: running on :$DASHBOARD_PORT"; else echo "  dashboard: stopped"; fi
+}
+
+cmd_logs() {
+  case "${1:-all}" in
+    scraper) tail -f "$LOG_DIR/scraper.log" "$LOG_DIR/scraper.err.log" ;;
+    api) tail -f "$LOG_DIR/api.log" "$LOG_DIR/api.err.log" ;;
+    dashboard) tail -f "$LOG_DIR/dashboard.log" "$LOG_DIR/dashboard.err.log" ;;
+    *) tail -f "$LOG_DIR"/*.log ;;
+  esac
 }
 
 case "${1:-}" in
   start) cmd_start ;;
   stop) cmd_stop ;;
   status) cmd_status ;;
+  logs) shift; cmd_logs "${1:-}" ;;
   *)
-    echo "Usage: $0 {start|stop|status}"
+    echo "Usage: ./dev {start|stop|status|logs [scraper|api|dashboard]}"
     exit 1
     ;;
 esac
