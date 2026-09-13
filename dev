@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Dev convenience script: start/stop/status for the whole stack (Postgres,
+# the Python scraper service, the Go API, and the dashboard) as one command.
+#
+# Usage: ./dev {start|stop|status}
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STATE_DIR="$ROOT/.dev"
+LOG_DIR="$STATE_DIR/logs"
+mkdir -p "$LOG_DIR"
+
+POSTGRES_CONTAINER="price-web-scraper-postgres-1"
+DATABASE_URL="postgres://user:pass@localhost:5434/pricetracker?sslmode=disable"
+
+venv_python() {
+  if [ -f "$ROOT/scraper/.venv/Scripts/python.exe" ]; then
+    echo "$ROOT/scraper/.venv/Scripts/python.exe"
+  else
+    echo "$ROOT/scraper/.venv/bin/python"
+  fi
+}
+
+pid_file() { echo "$STATE_DIR/$1.pid"; }
+
+is_running() {
+  local pidfile
+  pidfile="$(pid_file "$1")"
+  [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null
+}
+
+# Kills whatever process is actually listening on a port, via Windows
+# itself rather than a Unix process tree. Needed because on Windows, `npx`
+# (and some other Node wrappers) launch the real server as a *separate*
+# node.exe child that isn't in the parent's signalable process group —
+# killing the pid we captured leaves that child running and the port
+# still held. Killing by port is what actually stops it, and is a safe
+# no-op if nothing's listening.
+kill_port() {
+  local port="$1"
+  powershell -NoProfile -Command \
+    "Get-NetTCPConnection -LocalPort $port -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id \$_.OwningProcess -Force -ErrorAction SilentlyContinue }" \
+    >/dev/null 2>&1 || true
+}
+
+stop_one() {
+  local name="$1" port="$2"
+  local pidfile
+  pidfile="$(pid_file "$name")"
+  if [ -f "$pidfile" ]; then
+    local pid
+    pid="$(cat "$pidfile")"
+    kill "$pid" 2>/dev/null || true
+    sleep 1
+    kill -9 "$pid" 2>/dev/null || true
+    rm -f "$pidfile"
+  fi
+  kill_port "$port"
+  echo "  $name stopped"
+}
+
+status_one() {
+  local name="$1" url="$2"
+  if is_running "$name"; then
+    echo "  $name: running (pid $(cat "$(pid_file "$name")")) — $url"
+  else
+    echo "  $name: stopped"
+  fi
+}
+
+cmd_start() {
+  echo "Starting Postgres..."
+  (cd "$ROOT" && docker compose up -d)
+  echo "Waiting for Postgres..."
+  until [ "$(docker inspect -f '{{.State.Health.Status}}' "$POSTGRES_CONTAINER" 2>/dev/null)" = "healthy" ]; do
+    sleep 1
+  done
+  echo "  postgres: healthy"
+
+  if is_running scraper; then
+    echo "  scraper already running (pid $(cat "$(pid_file scraper)"))"
+  else
+    echo "Starting scraper service..."
+    ( cd "$ROOT/scraper" && "$(venv_python)" -m uvicorn app.main:app --port 8000 ) > "$LOG_DIR/scraper.log" 2>&1 &
+    echo $! > "$(pid_file scraper)"
+    echo "  scraper started (pid $(cat "$(pid_file scraper)"))"
+  fi
+
+  if is_running api; then
+    echo "  api already running (pid $(cat "$(pid_file api)"))"
+  else
+    echo "Building and starting API..."
+    # A compiled binary run directly, not `go run`, so the pid we capture
+    # is the actual server process — `go run` spawns a child process and
+    # killing the parent doesn't reliably kill it, which left orphaned
+    # processes holding :8080 more than once while building this project.
+    (cd "$ROOT/api" && go build -o "$STATE_DIR/api-bin.exe" ./cmd/server)
+    ( cd "$ROOT/api" && DATABASE_URL="$DATABASE_URL" "$STATE_DIR/api-bin.exe" ) > "$LOG_DIR/api.log" 2>&1 &
+    echo $! > "$(pid_file api)"
+    echo "  api started (pid $(cat "$(pid_file api)"))"
+  fi
+
+  if is_running dashboard; then
+    echo "  dashboard already running (pid $(cat "$(pid_file dashboard)"))"
+  else
+    echo "Starting dashboard..."
+    # Same reasoning as the API: `npx vite` execs vite directly, `npm run
+    # dev` would spawn it as a child of npm and be just as unreliable to
+    # stop by pid.
+    ( cd "$ROOT/dashboard" && npx --no-install vite ) > "$LOG_DIR/dashboard.log" 2>&1 &
+    echo $! > "$(pid_file dashboard)"
+    echo "  dashboard started (pid $(cat "$(pid_file dashboard)"))"
+  fi
+
+  echo
+  echo "Dashboard:  http://localhost:5173"
+  echo "API:        http://localhost:8080"
+  echo "Scraper:    http://localhost:8000"
+  echo
+  echo "Logs in $LOG_DIR/. Run './dev status' or './dev stop' any time."
+}
+
+cmd_stop() {
+  echo "Stopping dev services..."
+  stop_one dashboard 5173
+  stop_one api 8080
+  stop_one scraper 8000
+  echo "(Postgres left running — 'docker compose down' to stop it too.)"
+}
+
+cmd_status() {
+  echo "Postgres:"
+  if [ "$(docker inspect -f '{{.State.Health.Status}}' "$POSTGRES_CONTAINER" 2>/dev/null)" = "healthy" ]; then
+    echo "  running (healthy) — localhost:5434"
+  else
+    echo "  not running"
+  fi
+  echo "Services:"
+  status_one scraper "http://localhost:8000"
+  status_one api "http://localhost:8080"
+  status_one dashboard "http://localhost:5173"
+}
+
+case "${1:-}" in
+  start) cmd_start ;;
+  stop) cmd_stop ;;
+  status) cmd_status ;;
+  *)
+    echo "Usage: $0 {start|stop|status}"
+    exit 1
+    ;;
+esac
