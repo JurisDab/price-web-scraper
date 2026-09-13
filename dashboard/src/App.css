@@ -1,0 +1,309 @@
+.app {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.app-header h1 {
+  font-size: 28px;
+  margin: 0 0 24px;
+}
+
+section {
+  margin-bottom: 40px;
+}
+
+section h2 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+
+.form-error {
+  color: var(--status-critical);
+  font-size: 14px;
+}
+
+.empty-state {
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+/* Add product form */
+
+.add-product-form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.add-product-input {
+  flex: 1;
+  min-width: 240px;
+}
+
+.add-product-input,
+.add-product-select,
+.add-product-button,
+.scrape-button {
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.add-product-button,
+.scrape-button {
+  background: var(--series-1);
+  color: white;
+  border-color: transparent;
+  cursor: pointer;
+}
+
+.add-product-button:disabled,
+.scrape-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Product table */
+
+.product-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.product-table th,
+.product-table td {
+  text-align: left;
+  padding: 10px 12px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.product-table th {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.product-row {
+  cursor: pointer;
+}
+
+.product-row:hover {
+  background: color-mix(in srgb, var(--series-1) 6%, transparent);
+}
+
+.status-badge,
+.stock-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.status-active,
+.in-stock {
+  background: color-mix(in srgb, var(--status-good) 15%, transparent);
+  color: var(--status-good);
+}
+
+.status-pending_first_scrape {
+  background: color-mix(in srgb, var(--status-warning) 20%, transparent);
+  color: color-mix(in srgb, var(--status-warning) 70%, black);
+}
+
+.status-error,
+.out-of-stock {
+  background: color-mix(in srgb, var(--status-critical) 15%, transparent);
+  color: var(--status-critical);
+}
+
+/* Alerts */
+
+.alerts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.alert-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--series-1);
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.alert-price_drop,
+.alert-all_time_low {
+  border-left-color: var(--status-good);
+}
+
+.alert-back_in_stock {
+  border-left-color: var(--series-1);
+}
+
+.alert-type-tag {
+  font-weight: 600;
+  font-size: 12px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.alert-message {
+  flex: 1;
+}
+
+.alert-date {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* Product detail */
+
+.back-link {
+  background: none;
+  border: none;
+  color: var(--series-1);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  margin-bottom: 16px;
+}
+
+.product-detail-url {
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+
+.product-detail-url a {
+  color: var(--text-muted);
+}
+
+.product-detail-stats {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.stat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-width: 120px;
+}
+
+.stat-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.stat-value {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.scrape-button {
+  margin-bottom: 24px;
+}
+
+/* Price chart */
+
+.price-chart {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  margin-bottom: 24px;
+}
+
+.price-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.price-chart-empty {
+  color: var(--text-muted);
+  font-size: 14px;
+  padding: 24px;
+  text-align: center;
+}
+
+.price-chart-grid {
+  stroke: var(--gridline);
+  stroke-width: 1;
+}
+
+.price-chart-axis-label {
+  fill: var(--text-muted);
+  font-size: 10px;
+}
+
+.price-chart-line {
+  stroke: var(--series-1);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.price-chart-end-dot {
+  fill: var(--series-1);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.price-chart-crosshair {
+  stroke: var(--axis);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.price-chart-hover-dot {
+  fill: var(--series-1);
+  stroke: var(--surface);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.price-chart-tooltip {
+  position: absolute;
+  transform: translate(-50%, -130%);
+  background: var(--text-primary);
+  color: var(--page);
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.price-chart-tooltip-value {
+  font-weight: 700;
+}
+
+.price-chart-tooltip-date {
+  opacity: 0.8;
+}

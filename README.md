@@ -21,6 +21,21 @@ the data.
 
 ## Setup
 
+**Quick start** — `./dev {start|stop|status}` runs Postgres, the scraper
+service, the API, and the dashboard together as one command (needs Docker,
+Go, Python's venv, and `npm install` already done once in `dashboard/`).
+`start` is idempotent — safe to re-run, skips anything already up. `stop`
+leaves Postgres running (a persistent local dependency, not something to
+tear down each session); `docker compose down` for that separately. Logs
+land in `.dev/logs/`. On Windows, stopping actually kills by port rather
+than by the pid it launched with — `npx`/`npm run` spawn the real server
+as a separate process Windows won't let a parent pid signal, so pid-based
+kill alone left orphaned processes holding the port more than once while
+building this.
+
+Everything below is what that script automates, for running pieces
+individually or understanding what's actually happening.
+
 **Database** — migrations are plain SQL, named for
 [golang-migrate](https://github.com/golang-migrate/migrate):
 
@@ -53,6 +68,19 @@ DATABASE_URL="postgres://user:pass@localhost:5434/pricetracker?sslmode=disable" 
 
 Defaults to that same connection string (matching `docker-compose.yml`) if
 `DATABASE_URL` isn't set. Listens on `:8080`.
+
+**Dashboard**:
+
+```sh
+cd dashboard
+npm install
+npm run dev
+```
+
+Runs on `:5173`, talking to the Go API on `:8080` — set `VITE_API_BASE` if
+the API isn't on the default. Needs the Go API's CORS to allow its origin
+(`DASHBOARD_ORIGIN` env var on the API, defaults to `http://localhost:5173`
+already, matching Vite's default port).
 
 With Postgres, the Python service, and the Go API all running, the full
 loop works end-to-end: add a product's own page URL (not a listing/deals
@@ -155,6 +183,35 @@ latter. The two aren't always the same page for a given site. Sites vary
 too much in markup to share a parser, so there's no attempt at a generic
 one.
 
+## Dashboard
+
+`dashboard/` — plain React + TypeScript (via Vite), deliberately just
+`react`/`react-dom` as runtime dependencies: no router (view switching is
+local `useState`, simple enough at this scope — product list ↔ product
+detail), no charting library, no CSS framework.
+
+- **Product list** — tracked products (title, price, stock, status) plus
+  the add-product form (`POST /products`).
+- **Product detail** — current price/stock/status, a "Scrape now" button
+  (`POST /products/{id}/scrape`), that product's alerts, and the price
+  history chart.
+- **Price chart** — hand-rolled inline SVG, not a library. Single series
+  (so no legend needed — the "Price history" heading names it), 2px line,
+  hairline gridlines, an end-marker dot, and a hover crosshair + tooltip
+  that snaps to the nearest data point. Colors come from a
+  colorblind-safe validated palette (light/dark both handled via
+  `prefers-color-scheme`), not picked by eye.
+
+Verified live end-to-end through the actual browser (Playwright, driving
+the real running dashboard against the real API): added a product through
+the UI, triggered a scrape, watched the product move from "pending first
+scrape" to a real price with the chart rendering that data point, scraped
+again to get a real two-point line, and confirmed the hover tooltip
+reports the correct value and timestamp at the nearest point. Also
+watched a real `all_time_low` alert appear in the UI from an actual
+scrape (two scrapes at the same live price both counted as the lowest
+ever recorded).
+
 ## Tests
 
 **Python** (`scraper/tests/`, pytest):
@@ -206,8 +263,6 @@ go test ./...
   for a "genuine deal vs. noise" verdict. Needs Ollama running + prompt
   design; deliberately scoped as a separate step after plain thresholds
   are working.
-- **React dashboard** — product list, add-product form, price history
-  chart, alerts view. Not started.
 - **docker-compose for the full stack** — currently only runs Postgres;
-  doesn't yet build/run the Go API, the Python service, or (once it
-  exists) the dashboard together.
+  doesn't yet build/run the Go API, the Python service, or the dashboard
+  together.

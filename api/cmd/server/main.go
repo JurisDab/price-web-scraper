@@ -41,7 +41,7 @@ func main() {
 	mux := http.NewServeMux()
 	registerRoutes(mux, products, snapshots, alerts, scrapeSvc)
 
-	srv := &http.Server{Addr: ":8080", Handler: mux}
+	srv := &http.Server{Addr: ":8080", Handler: withCORS(mux)}
 
 	go func() {
 		log.Printf("listening on %s", srv.Addr)
@@ -61,6 +61,27 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Printf("shutdown error: %v", err)
 	}
+}
+
+// withCORS lets the dashboard (a browser page served from a different
+// origin, e.g. Vite's dev server on :5173) call this API — without it,
+// the browser blocks the response before JS ever sees it, regardless of
+// what the API itself returns.
+func withCORS(next http.Handler) http.Handler {
+	origin := os.Getenv("DASHBOARD_ORIGIN")
+	if origin == "" {
+		origin = "http://localhost:5173"
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func registerRoutes(mux *http.ServeMux, products *product.Repository, snapshots *snapshot.Repository, alerts *alert.Repository, scrapeSvc *scrapeservice.Service) {
