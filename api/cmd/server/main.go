@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"pricetracker/internal/alert"
+	"pricetracker/internal/auth"
 	"pricetracker/internal/db"
 	"pricetracker/internal/product"
 	"pricetracker/internal/scheduler"
@@ -29,6 +30,7 @@ func main() {
 	}
 	defer pool.Close()
 
+	authRepo := auth.NewRepository(pool)
 	products := product.NewRepository(pool)
 	snapshots := snapshot.NewRepository(pool)
 	alerts := alert.NewRepository(pool)
@@ -39,7 +41,7 @@ func main() {
 	go sched.Run(ctx)
 
 	mux := http.NewServeMux()
-	registerRoutes(mux, products, snapshots, alerts, scrapeSvc, scraper)
+	registerRoutes(mux, authRepo, products, snapshots, alerts, scrapeSvc, scraper)
 
 	srv := &http.Server{Addr: ":8080", Handler: withCORS(mux)}
 
@@ -70,6 +72,7 @@ func withCORS(next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		if r.Method == http.MethodOptions {
@@ -80,18 +83,25 @@ func withCORS(next http.Handler) http.Handler {
 	})
 }
 
-func registerRoutes(mux *http.ServeMux, products *product.Repository, snapshots *snapshot.Repository, alerts *alert.Repository, scrapeSvc *scrapeservice.Service, scraper *scrapeclient.Client) {
-	mux.HandleFunc("POST /products", createProductHandler(products))
-	mux.HandleFunc("GET /products", listProductsHandler(products))
-	mux.HandleFunc("GET /products/{id}", getProductHandler(products, snapshots, alerts))
-	mux.HandleFunc("POST /products/{id}/scrape", scrapeProductHandler(products, scrapeSvc))
-	mux.HandleFunc("GET /products/{id}/alerts", listProductAlertsHandler(products, alerts))
-	mux.HandleFunc("GET /alerts", listAlertsHandler(alerts))
-	mux.HandleFunc("GET /listings/{site_type}", listDealsHandler(scraper))
+func registerRoutes(mux *http.ServeMux, authRepo *auth.Repository, products *product.Repository, snapshots *snapshot.Repository, alerts *alert.Repository, scrapeSvc *scrapeservice.Service, scraper *scrapeclient.Client) {
+	mux.HandleFunc("POST /auth/signup", signupHandler(authRepo))
+	mux.HandleFunc("POST /auth/login", loginHandler(authRepo))
+	mux.HandleFunc("POST /auth/logout", logoutHandler(authRepo))
+	mux.HandleFunc("GET /auth/me", requireAuth(authRepo, meHandler()))
+
+	mux.HandleFunc("POST /products", requireAuth(authRepo, createProductHandler(products)))
+	mux.HandleFunc("GET /products", requireAuth(authRepo, listProductsHandler(products)))
+	mux.HandleFunc("GET /products/{id}", requireAuth(authRepo, getProductHandler(products, snapshots, alerts)))
+	mux.HandleFunc("POST /products/{id}/scrape", requireAuth(authRepo, scrapeProductHandler(products, scrapeSvc)))
+	mux.HandleFunc("GET /products/{id}/alerts", requireAuth(authRepo, listProductAlertsHandler(products, alerts)))
+	mux.HandleFunc("GET /alerts", requireAuth(authRepo, listAlertsHandler(alerts)))
+	mux.HandleFunc("GET /listings/{site_type}", requireAuth(authRepo, listDealsHandler(scraper)))
 }
 
 func createProductHandler(products *product.Repository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		user, _ := auth.UserFromContext(r.Context())
+
 		var req struct {
 			URL      string `json:"url"`
 			SiteType string `json:"site_type"`
@@ -105,7 +115,7 @@ func createProductHandler(products *product.Repository) http.HandlerFunc {
 			return
 		}
 
-		p, err := products.Create(r.Context(), req.URL, req.SiteType)
+		p, err := products.Create(r.Context(), user.ID, req.URL, req.SiteType)
 		if err != nil {
 			log.Printf("creating product: %v", err)
 			http.Error(w, "failed to create product", http.StatusInternalServerError)
@@ -118,7 +128,9 @@ func createProductHandler(products *product.Repository) http.HandlerFunc {
 
 func listProductsHandler(products *product.Repository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		list, err := products.List(r.Context())
+		user, _ := auth.UserFromContext(r.Context())
+
+		list, err := products.List(r.Context(), user.ID)
 		if err != nil {
 			log.Printf("listing products: %v", err)
 			http.Error(w, "failed to list products", http.StatusInternalServerError)
@@ -130,9 +142,10 @@ func listProductsHandler(products *product.Repository) http.HandlerFunc {
 
 func getProductHandler(products *product.Repository, snapshots *snapshot.Repository, alerts *alert.Repository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		user, _ := auth.UserFromContext(r.Context())
 		id := r.PathValue("id")
 
-		p, err := products.Get(r.Context(), id)
+		p, err := products.Get(r.Context(), user.ID, id)
 		if err != nil {
 			http.Error(w, "product not found", http.StatusNotFound)
 			return
@@ -162,9 +175,10 @@ func getProductHandler(products *product.Repository, snapshots *snapshot.Reposit
 
 func listProductAlertsHandler(products *product.Repository, alerts *alert.Repository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		user, _ := auth.UserFromContext(r.Context())
 		id := r.PathValue("id")
 
-		if _, err := products.Get(r.Context(), id); err != nil {
+		if _, err := products.Get(r.Context(), user.ID, id); err != nil {
 			http.Error(w, "product not found", http.StatusNotFound)
 			return
 		}
@@ -181,7 +195,9 @@ func listProductAlertsHandler(products *product.Repository, alerts *alert.Reposi
 
 func listAlertsHandler(alerts *alert.Repository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		list, err := alerts.List(r.Context(), 100)
+		user, _ := auth.UserFromContext(r.Context())
+
+		list, err := alerts.List(r.Context(), user.ID, 100)
 		if err != nil {
 			log.Printf("listing alerts: %v", err)
 			http.Error(w, "failed to list alerts", http.StatusInternalServerError)
@@ -193,9 +209,10 @@ func listAlertsHandler(alerts *alert.Repository) http.HandlerFunc {
 
 func scrapeProductHandler(products *product.Repository, scrapeSvc *scrapeservice.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		user, _ := auth.UserFromContext(r.Context())
 		id := r.PathValue("id")
 
-		if _, err := products.Get(r.Context(), id); err != nil {
+		if _, err := products.Get(r.Context(), user.ID, id); err != nil {
 			http.Error(w, "product not found", http.StatusNotFound)
 			return
 		}

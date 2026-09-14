@@ -120,7 +120,13 @@ terminal output.
 
 ## Schema
 
-- **products** — one row per tracked URL. `status` tracks scrape lifecycle
+- **users** — email + bcrypt password hash. Nothing else; the account
+  system is deliberately minimal.
+- **sessions** — one row per logged-in session: an opaque token (the
+  cookie value), the owning user, and an expiry. Deleting the row is what
+  logout actually does.
+- **products** — one row per tracked URL, owned by exactly one user
+  (`user_id`, not nullable). `status` tracks scrape lifecycle
   (`pending_first_scrape` → `active`, or `error` with `last_error` set).
   `current_price` / `in_stock` / `last_scraped_at` are denormalized from the
   latest snapshot so the dashboard's product list doesn't need a join.
@@ -129,6 +135,46 @@ terminal output.
 - **alerts** — generated when a snapshot triggers a rule (`price_drop`,
   `all_time_low`, `back_in_stock`) or an LLM deal-score verdict (`deal_score`,
   with `deal_score` 0-100). `read_at` lets the dashboard mark alerts as seen.
+  No `user_id` of its own — ownership is transitive through `product_id`.
+
+## Authentication & authorization
+
+Server-side sessions with an httpOnly cookie — not JWT. For a first-party
+browser app talking to its own API (this project, end to end), that's the
+real industry default: an httpOnly cookie is immune to XSS token theft the
+way a JWT in `localStorage` isn't, the browser sends it automatically (no
+manual header wiring on the frontend), and revoking a session server-side
+is just deleting a row — a JWT stays valid until it expires no matter what
+happens server-side unless you build a denylist, which then means
+maintaining server-side state anyway and losing JWT's actual selling
+point. JWT's real niche is a different shape of problem: stateless APIs
+consumed by multiple independent clients, or federated login — not this.
+
+- `POST /auth/signup` / `POST /auth/login` — `{email, password}` → creates
+  the session, sets the cookie, returns the user (id/email/created_at,
+  never the password hash — it's not on the `User` struct at all, so it
+  can't accidentally leak into a response the way an embedded field could)
+- `POST /auth/logout` — deletes the session row server-side, clears the cookie
+- `GET /auth/me` — the caller's own user, for the dashboard to check
+  "am I logged in" on page load
+
+Every other route requires a valid session (`requireAuth` middleware) and
+is scoped to the caller's own data — `product.Repository.Get`/`List` filter
+by `user_id`, and a product that exists but belongs to someone else comes
+back identically to one that doesn't exist at all (404, not 403), which is
+deliberate: it doesn't confirm another user's product ID is valid.
+`scrapeservice`/the scheduler use a separate unscoped `GetByID`/`ListAll`
+internally (the scheduler's sweep intentionally spans every user; the HTTP
+handler already authorized via the scoped `Get` before ever reaching
+`scrapeservice`).
+
+Verified live over real HTTP, not just unit-tested in isolation: signed up
+two users, had one create a product, and confirmed the other gets 404 on
+every attempt to read, list, or scrape it — by URL and by ID — while the
+owner can. Also verified session persistence (login → reload the page →
+still logged in) and logout (clears server-side, confirmed by reloading
+afterward and landing back on the login screen) through the actual running
+dashboard in a browser.
 
 ## API endpoints
 
@@ -145,6 +191,9 @@ terminal output.
   deals-listing page (browse, not track — see "Browse deals" below).
   Proxies to `GET /listings/{site_type}` on the Python service, which
   calls the adapter's listing `scrape()` rather than `scrape_product()`.
+
+All of the above (not the Python `/scrape` service call, which is internal)
+require a logged-in session — see "Authentication & authorization."
 
 ## Scheduler
 
@@ -232,6 +281,11 @@ detail), no charting library, no CSS framework.
   `createProduct` call the manual add-product form uses. Turns "you must
   already know the exact URL" (the only way to add a product otherwise —
   there's no catalog search) into "discover it, then track it."
+- **Login/signup** — the whole app sits behind this; nothing renders until
+  `GET /auth/me` resolves. Every API call sets `credentials: "include"` so
+  the session cookie actually travels cross-origin; a 401 partway through
+  a session (e.g. it expired) drops back to the login screen rather than
+  surfacing a raw fetch error there's nothing the user can do about.
 
 Verified live end-to-end through the actual browser (Playwright, driving
 the real running dashboard against the real API): added a product through
@@ -288,14 +342,17 @@ go test ./...
   rules, domain-grouping, HTTP request/response shape via a mocked
   server). No network, no DB.
 - `product/repository_test.go`, `snapshot/repository_test.go`,
-  `alert/repository_test.go` — **integration tests via
-  [Testcontainers](https://testcontainers.com/)** (`internal/testdb`):
-  each test spins up a real, ephemeral Postgres container, applies the
-  actual files in `db/migrations/` (not a hand-maintained copy of the
-  schema), runs the repository code against it, and tears the container
-  down after — so these run identically on any machine with Docker,
-  local or CI, without needing a long-running dev database. Requires
-  Docker to be running.
+  `alert/repository_test.go`, `auth/repository_test.go` — **integration
+  tests via [Testcontainers](https://testcontainers.com/)**
+  (`internal/testdb`): each test spins up a real, ephemeral Postgres
+  container, applies the actual files in `db/migrations/` (not a
+  hand-maintained copy of the schema), runs the repository code against
+  it, and tears the container down after — so these run identically on
+  any machine with Docker, local or CI, without needing a long-running dev
+  database. Requires Docker to be running. The `product`/`alert` suites
+  specifically include tests for the authorization boundary itself — one
+  user's `Get`/`List` genuinely cannot see or return another user's data,
+  not just "the code compiles."
 
 ## What's not yet implemented
 

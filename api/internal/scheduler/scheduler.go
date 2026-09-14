@@ -1,7 +1,3 @@
-// Package scheduler periodically re-scrapes every tracked product.
-// Concurrency is capped per domain (not globally): products all get
-// scraped promptly since different sites run in parallel, but no single
-// site gets hit with more than a handful of simultaneous requests.
 package scheduler
 
 import (
@@ -36,8 +32,6 @@ func New(products *product.Repository, scraper *scrapeservice.Service) *Schedule
 	}
 }
 
-// Run sweeps once immediately, then again on every tick, until ctx is
-// canceled. Intended to run in its own goroutine alongside the HTTP server.
 func (s *Scheduler) Run(ctx context.Context) {
 	s.sweep(ctx)
 
@@ -55,7 +49,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 }
 
 func (s *Scheduler) sweep(ctx context.Context) {
-	products, err := s.products.List(ctx)
+	products, err := s.products.ListAll(ctx)
 	if err != nil {
 		log.Printf("scheduler: listing products: %v", err)
 		return

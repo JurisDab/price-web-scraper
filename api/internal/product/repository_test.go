@@ -12,8 +12,9 @@ func TestCreateAndGet(t *testing.T) {
 	pool := testdb.New(t)
 	repo := product.NewRepository(pool)
 	ctx := context.Background()
+	userID := testdb.NewUser(t, pool)
 
-	created, err := repo.Create(ctx, "https://example.com/widget", "varle")
+	created, err := repo.Create(ctx, userID, "https://example.com/widget", "varle")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -24,7 +25,7 @@ func TestCreateAndGet(t *testing.T) {
 		t.Errorf("url = %q, want the URL passed to Create", created.URL)
 	}
 
-	fetched, err := repo.Get(ctx, created.ID)
+	fetched, err := repo.Get(ctx, userID, created.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -33,24 +34,69 @@ func TestCreateAndGet(t *testing.T) {
 	}
 }
 
-func TestList(t *testing.T) {
+func TestGetDoesNotReturnAnotherUsersProduct(t *testing.T) {
 	pool := testdb.New(t)
 	repo := product.NewRepository(pool)
 	ctx := context.Background()
+	owner := testdb.NewUser(t, pool)
+	intruder := testdb.NewUser(t, pool)
 
-	if _, err := repo.Create(ctx, "https://example.com/a", "varle"); err != nil {
-		t.Fatalf("Create a: %v", err)
-	}
-	if _, err := repo.Create(ctx, "https://example.com/b", "skytech"); err != nil {
-		t.Fatalf("Create b: %v", err)
+	created, err := repo.Create(ctx, owner, "https://example.com/widget", "varle")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
 	}
 
-	list, err := repo.List(ctx)
+	if _, err := repo.Get(ctx, intruder, created.ID); err == nil {
+		t.Fatal("Get returned another user's product, want an error (not found)")
+	}
+}
+
+func TestListOnlyReturnsThatUsersProducts(t *testing.T) {
+	pool := testdb.New(t)
+	repo := product.NewRepository(pool)
+	ctx := context.Background()
+	userA := testdb.NewUser(t, pool)
+	userB := testdb.NewUser(t, pool)
+
+	if _, err := repo.Create(ctx, userA, "https://example.com/a", "varle"); err != nil {
+		t.Fatalf("Create for userA: %v", err)
+	}
+	if _, err := repo.Create(ctx, userB, "https://example.com/b", "skytech"); err != nil {
+		t.Fatalf("Create for userB: %v", err)
+	}
+
+	list, err := repo.List(ctx, userA)
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
+	if len(list) != 1 {
+		t.Fatalf("List(userA) returned %d products, want 1 (only userA's)", len(list))
+	}
+	if list[0].URL != "https://example.com/a" {
+		t.Errorf("List(userA) returned %q, want userA's product", list[0].URL)
+	}
+}
+
+func TestListAllReturnsAcrossUsers(t *testing.T) {
+	pool := testdb.New(t)
+	repo := product.NewRepository(pool)
+	ctx := context.Background()
+	userA := testdb.NewUser(t, pool)
+	userB := testdb.NewUser(t, pool)
+
+	if _, err := repo.Create(ctx, userA, "https://example.com/a", "varle"); err != nil {
+		t.Fatalf("Create for userA: %v", err)
+	}
+	if _, err := repo.Create(ctx, userB, "https://example.com/b", "skytech"); err != nil {
+		t.Fatalf("Create for userB: %v", err)
+	}
+
+	list, err := repo.ListAll(ctx)
+	if err != nil {
+		t.Fatalf("ListAll: %v", err)
+	}
 	if len(list) != 2 {
-		t.Fatalf("List returned %d products, want 2", len(list))
+		t.Fatalf("ListAll returned %d products, want 2 (across both users, for the scheduler's sweep)", len(list))
 	}
 }
 
@@ -58,8 +104,9 @@ func TestUpdateAfterScrapeSetsActiveAndPrice(t *testing.T) {
 	pool := testdb.New(t)
 	repo := product.NewRepository(pool)
 	ctx := context.Background()
+	userID := testdb.NewUser(t, pool)
 
-	created, err := repo.Create(ctx, "https://example.com/widget", "varle")
+	created, err := repo.Create(ctx, userID, "https://example.com/widget", "varle")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -69,9 +116,9 @@ func TestUpdateAfterScrapeSetsActiveAndPrice(t *testing.T) {
 		t.Fatalf("UpdateAfterScrape: %v", err)
 	}
 
-	updated, err := repo.Get(ctx, created.ID)
+	updated, err := repo.GetByID(ctx, created.ID)
 	if err != nil {
-		t.Fatalf("Get: %v", err)
+		t.Fatalf("GetByID: %v", err)
 	}
 	if updated.Status != product.StatusActive {
 		t.Errorf("status = %q, want %q", updated.Status, product.StatusActive)
@@ -91,8 +138,9 @@ func TestMarkErrorSetsErrorStatus(t *testing.T) {
 	pool := testdb.New(t)
 	repo := product.NewRepository(pool)
 	ctx := context.Background()
+	userID := testdb.NewUser(t, pool)
 
-	created, err := repo.Create(ctx, "https://example.com/widget", "varle")
+	created, err := repo.Create(ctx, userID, "https://example.com/widget", "varle")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -101,9 +149,9 @@ func TestMarkErrorSetsErrorStatus(t *testing.T) {
 		t.Fatalf("MarkError: %v", err)
 	}
 
-	updated, err := repo.Get(ctx, created.ID)
+	updated, err := repo.GetByID(ctx, created.ID)
 	if err != nil {
-		t.Fatalf("Get: %v", err)
+		t.Fatalf("GetByID: %v", err)
 	}
 	if updated.Status != product.StatusError {
 		t.Errorf("status = %q, want %q", updated.Status, product.StatusError)

@@ -54,3 +54,9 @@ export interface Deal {
 }
 
 export const SITE_TYPES = ["varle", "skytech", "baitukas", "topocentras"] as const;
+
+export interface User {
+  id: string;
+  email: string;
+  created_at: string;
+}

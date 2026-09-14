@@ -23,7 +23,7 @@ func New(products *product.Repository, snapshots *snapshot.Repository, alerts *a
 }
 
 func (s *Service) ScrapeProduct(ctx context.Context, id string) (snapshot.Snapshot, error) {
-	p, err := s.products.Get(ctx, id)
+	p, err := s.products.GetByID(ctx, id)
 	if err != nil {
 		return snapshot.Snapshot{}, err
 	}

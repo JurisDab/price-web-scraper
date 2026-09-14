@@ -14,8 +14,9 @@ func TestCreateAndListByProduct(t *testing.T) {
 	products := product.NewRepository(pool)
 	alerts := alert.NewRepository(pool)
 	ctx := context.Background()
+	userID := testdb.NewUser(t, pool)
 
-	p, err := products.Create(ctx, "https://example.com/widget", "varle")
+	p, err := products.Create(ctx, userID, "https://example.com/widget", "varle")
 	if err != nil {
 		t.Fatalf("Create product: %v", err)
 	}
@@ -52,12 +53,13 @@ func TestListReturnsAlertsAcrossProducts(t *testing.T) {
 	products := product.NewRepository(pool)
 	alerts := alert.NewRepository(pool)
 	ctx := context.Background()
+	userID := testdb.NewUser(t, pool)
 
-	p1, err := products.Create(ctx, "https://example.com/a", "varle")
+	p1, err := products.Create(ctx, userID, "https://example.com/a", "varle")
 	if err != nil {
 		t.Fatalf("Create product a: %v", err)
 	}
-	p2, err := products.Create(ctx, "https://example.com/b", "skytech")
+	p2, err := products.Create(ctx, userID, "https://example.com/b", "skytech")
 	if err != nil {
 		t.Fatalf("Create product b: %v", err)
 	}
@@ -69,12 +71,37 @@ func TestListReturnsAlertsAcrossProducts(t *testing.T) {
 		t.Fatalf("Create alert for b: %v", err)
 	}
 
-	list, err := alerts.List(ctx, 100)
+	list, err := alerts.List(ctx, userID, 100)
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
 	if len(list) != 2 {
-		t.Fatalf("List returned %d alerts, want 2 (across both products)", len(list))
+		t.Fatalf("List returned %d alerts, want 2 (across both of this user's products)", len(list))
+	}
+}
+
+func TestListDoesNotReturnAnotherUsersAlerts(t *testing.T) {
+	pool := testdb.New(t)
+	products := product.NewRepository(pool)
+	alerts := alert.NewRepository(pool)
+	ctx := context.Background()
+	owner := testdb.NewUser(t, pool)
+	intruder := testdb.NewUser(t, pool)
+
+	p, err := products.Create(ctx, owner, "https://example.com/widget", "varle")
+	if err != nil {
+		t.Fatalf("Create product: %v", err)
+	}
+	if _, err := alerts.Create(ctx, p.ID, alert.TypeBackInStock, "Back in stock", nil); err != nil {
+		t.Fatalf("Create alert: %v", err)
+	}
+
+	list, err := alerts.List(ctx, intruder, 100)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("List(intruder) returned %d alerts, want 0 (none of these belong to intruder)", len(list))
 	}
 }
 
@@ -83,12 +110,13 @@ func TestListByProductOnlyReturnsThatProductsAlerts(t *testing.T) {
 	products := product.NewRepository(pool)
 	alerts := alert.NewRepository(pool)
 	ctx := context.Background()
+	userID := testdb.NewUser(t, pool)
 
-	p1, err := products.Create(ctx, "https://example.com/a", "varle")
+	p1, err := products.Create(ctx, userID, "https://example.com/a", "varle")
 	if err != nil {
 		t.Fatalf("Create product a: %v", err)
 	}
-	p2, err := products.Create(ctx, "https://example.com/b", "skytech")
+	p2, err := products.Create(ctx, userID, "https://example.com/b", "skytech")
 	if err != nil {
 		t.Fatalf("Create product b: %v", err)
 	}

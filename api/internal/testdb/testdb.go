@@ -2,6 +2,8 @@ package testdb
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -51,10 +53,25 @@ func New(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+func NewUser(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	var id string
+	err := pool.QueryRow(context.Background(), `
+		INSERT INTO users (email, password_hash) VALUES ($1, 'unused') RETURNING id
+	`, randomEmail()).Scan(&id)
+	if err != nil {
+		t.Fatalf("creating test user: %v", err)
+	}
+	return id
+}
+
+func randomEmail() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b) + "@example.com"
+}
+
 func waitStrategy() wait.Strategy {
-	// Postgres logs "ready to accept connections" once for its internal
-	// setup pass and again after it restarts to actually serve — waiting
-	// for the second occurrence is the standard pattern for this image.
 	return wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(60 * time.Second)
 }
 

@@ -14,8 +14,9 @@ func TestCreateAndListByProduct(t *testing.T) {
 	products := product.NewRepository(pool)
 	snapshots := snapshot.NewRepository(pool)
 	ctx := context.Background()
+	userID := testdb.NewUser(t, pool)
 
-	p, err := products.Create(ctx, "https://example.com/widget", "varle")
+	p, err := products.Create(ctx, userID, "https://example.com/widget", "varle")
 	if err != nil {
 		t.Fatalf("Create product: %v", err)
 	}
@@ -45,8 +46,9 @@ func TestListByProductRespectsLimit(t *testing.T) {
 	products := product.NewRepository(pool)
 	snapshots := snapshot.NewRepository(pool)
 	ctx := context.Background()
+	userID := testdb.NewUser(t, pool)
 
-	p, err := products.Create(ctx, "https://example.com/widget", "varle")
+	p, err := products.Create(ctx, userID, "https://example.com/widget", "varle")
 	if err != nil {
 		t.Fatalf("Create product: %v", err)
 	}
@@ -70,8 +72,9 @@ func TestMinPriceReturnsLowestAcrossSnapshots(t *testing.T) {
 	products := product.NewRepository(pool)
 	snapshots := snapshot.NewRepository(pool)
 	ctx := context.Background()
+	userID := testdb.NewUser(t, pool)
 
-	p, err := products.Create(ctx, "https://example.com/widget", "varle")
+	p, err := products.Create(ctx, userID, "https://example.com/widget", "varle")
 	if err != nil {
 		t.Fatalf("Create product: %v", err)
 	}
@@ -95,8 +98,9 @@ func TestMinPriceReturnsNilWhenNoSnapshots(t *testing.T) {
 	products := product.NewRepository(pool)
 	snapshots := snapshot.NewRepository(pool)
 	ctx := context.Background()
+	userID := testdb.NewUser(t, pool)
 
-	p, err := products.Create(ctx, "https://example.com/widget", "varle")
+	p, err := products.Create(ctx, userID, "https://example.com/widget", "varle")
 	if err != nil {
 		t.Fatalf("Create product: %v", err)
 	}

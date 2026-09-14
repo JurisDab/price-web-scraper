@@ -4,9 +4,67 @@
   padding: 24px;
 }
 
+.app-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+
 .app-header h1 {
   font-size: 28px;
-  margin: 0 0 24px;
+  margin: 0;
+}
+
+.app-header-user {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+
+.auth-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 320px;
+  padding: 32px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.auth-form h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+
+.auth-input {
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--page);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.auth-switch {
+  background: none;
+  border: none;
+  color: var(--series-1);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  padding: 0;
 }
 
 section {
@@ -28,7 +86,6 @@ section h2 {
   font-size: 14px;
 }
 
-/* Tabs */
 
 .tabs {
   display: flex;
@@ -55,7 +112,6 @@ section h2 {
   font-weight: 600;
 }
 
-/* Browse deals */
 
 .browse-deals-header {
   margin-bottom: 16px;
@@ -164,7 +220,6 @@ section h2 {
   cursor: default;
 }
 
-/* Product table */
 
 .product-table {
   width: 100%;

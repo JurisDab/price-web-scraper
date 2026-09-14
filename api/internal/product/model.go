@@ -10,6 +10,7 @@ const (
 
 type Product struct {
 	ID            string     `json:"id"`
+	UserID        string     `json:"-"`
 	URL           string     `json:"url"`
 	SiteType      string     `json:"site_type"`
 	Title         *string    `json:"title"`

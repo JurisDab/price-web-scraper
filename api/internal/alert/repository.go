@@ -41,13 +41,16 @@ func (r *Repository) ListByProduct(ctx context.Context, productID string, limit 
 	return scanAlerts(rows)
 }
 
-func (r *Repository) List(ctx context.Context, limit int) ([]Alert, error) {
+
+func (r *Repository) List(ctx context.Context, userID string, limit int) ([]Alert, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT `+selectColumns+`
-		FROM alerts
-		ORDER BY created_at DESC
-		LIMIT $1
-	`, limit)
+		SELECT a.id, a.product_id, a.type, a.message, a.price, a.deal_score, a.created_at, a.read_at
+		FROM alerts a
+		JOIN products p ON p.id = a.product_id
+		WHERE p.user_id = $1
+		ORDER BY a.created_at DESC
+		LIMIT $2
+	`, userID, limit)
 	if err != nil {
 		return nil, err
 	}
