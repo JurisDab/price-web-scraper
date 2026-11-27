@@ -51,7 +51,6 @@ func (r *Repository) ListByProduct(ctx context.Context, productID string, limit 
 	return scanAlerts(rows)
 }
 
-
 func (r *Repository) List(ctx context.Context, userID string, limit int) ([]Alert, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT a.id, a.product_id, a.type, a.message, a.price, a.deal_score, a.created_at, a.read_at

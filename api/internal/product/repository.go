@@ -38,7 +38,6 @@ func (r *Repository) Get(ctx context.Context, userID, id string) (Product, error
 	return scanProduct(row)
 }
 
-
 func (r *Repository) GetByID(ctx context.Context, id string) (Product, error) {
 	row := r.pool.QueryRow(ctx, `SELECT `+selectColumns+` FROM products WHERE id = $1`, id)
 	return scanProduct(row)
@@ -52,7 +51,6 @@ func (r *Repository) List(ctx context.Context, userID string) ([]Product, error)
 	defer rows.Close()
 	return collectProducts(rows)
 }
-
 
 func (r *Repository) ListAll(ctx context.Context) ([]Product, error) {
 	rows, err := r.pool.Query(ctx, `SELECT `+selectColumns+` FROM products ORDER BY created_at DESC`)

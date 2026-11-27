@@ -250,5 +250,10 @@ func listDealsHandler(scraper *scrapeclient.Client) http.HandlerFunc {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	// Logged, not returned: the status line is already on the wire by
+	// now, so there's no way to turn this into an error response. In
+	// practice it means the client hung up mid-write.
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("writing %d response: %v", status, err)
+	}
 }

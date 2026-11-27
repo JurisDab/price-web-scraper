@@ -1,5 +1,4 @@
 from decimal import Decimal
-from typing import Optional
 
 from pydantic import BaseModel
 
@@ -11,9 +10,9 @@ class ProductDeal(BaseModel):
     url: str
     price: Decimal
     currency: str = "EUR"
-    in_stock: Optional[bool] = None
-    old_price: Optional[Decimal] = None
-    discount_pct: Optional[int] = None
-    unit_info: Optional[str] = None
-    valid_to: Optional[str] = None
-    image_url: Optional[str] = None
+    in_stock: bool | None = None
+    old_price: Decimal | None = None
+    discount_pct: int | None = None
+    unit_info: str | None = None
+    valid_to: str | None = None
+    image_url: str | None = None

@@ -1,0 +1,17 @@
+version: "2"
+
+linters:
+  default: standard
+
+  exclusions:
+    rules:
+      # defer x.Close() on a response body is the canonical Go idiom and
+      # there is nothing useful to do with the error — the read already
+      # succeeded or already failed by then.
+      - linters: [errcheck]
+        source: "^\\s*defer .*\\.Close\\(\\)$"
+
+      # Writing a response in a test's stub server: a failure there would
+      # surface as the test's own assertion failing anyway.
+      - linters: [errcheck]
+        path: _test\.go

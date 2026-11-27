@@ -1,4 +1,3 @@
-from typing import Optional
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -68,10 +67,10 @@ class DealResponse(BaseModel):
     url: str
     price: float
     currency: str
-    in_stock: Optional[bool] = None
-    old_price: Optional[float] = None
-    discount_pct: Optional[int] = None
-    image_url: Optional[str] = None
+    in_stock: bool | None = None
+    old_price: float | None = None
+    discount_pct: int | None = None
+    image_url: str | None = None
 
 
 @app.get("/listings/{site_type}", response_model=list[DealResponse])

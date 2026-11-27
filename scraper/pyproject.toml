@@ -18,6 +18,7 @@ dependencies = [
 # HTTP/JSON directly, with Playwright used only during investigation.
 investigate = ["playwright>=1.40"]
 test = ["pytest>=8.0"]
+lint = ["ruff>=0.14"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -25,3 +26,32 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.ruff]
+target-version = "py311"
+# 88 (the default) would force wrapping on single expressions that read
+# perfectly well on one line, such as a raise with an f-string detail.
+line-length = 100
+
+[tool.ruff.lint]
+# Spelled out rather than left to ruff's defaults, so an upgrade can't
+# silently change what counts as an error.
+select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # import sorting
+    "UP",   # pyupgrade — keeps syntax current with target-version
+    "B",    # bugbear — likely bugs
+    "SIM",  # simplifiable code
+]
+
+ignore = [
+    # Wants if/else blocks rewritten as inline ternaries. This project
+    # deliberately uses the explicit block form, so the rule is backwards
+    # here rather than something to fix file by file.
+    "SIM108",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Adapter selectors are long string literals that read worse wrapped.
+"app/adapters/*.py" = ["E501"]

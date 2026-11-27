@@ -22,6 +22,7 @@
 #   ./dev start     Start Postgres + scraper + API + dashboard
 #   ./dev stop      Stop everything (Postgres left running — see below)
 #   ./dev status    Show what's running
+#   ./dev lint      Lint Go, Python and the dashboard
 #   ./dev logs [scraper|api|dashboard]   Tail logs (default: all)
 
 set -u
@@ -167,6 +168,49 @@ cmd_status() {
   if is_port_open "$DASHBOARD_PORT"; then echo "  dashboard: running on :$DASHBOARD_PORT"; else echo "  dashboard: stopped"; fi
 }
 
+# Runs every language's linter and reports them together rather than
+# stopping at the first failure — one run should show everything that
+# needs fixing, not just whichever language happens to be checked first.
+cmd_lint() {
+  local failed=0
+
+  echo "== go =="
+  local unformatted
+  unformatted="$(cd api && gofmt -l . 2>&1)"
+  if [ -n "$unformatted" ]; then
+    echo "needs gofmt:"
+    echo "$unformatted" | sed 's/^/  /'
+    failed=1
+  fi
+  if command -v golangci-lint >/dev/null 2>&1; then
+    (cd api && golangci-lint run ./...) || failed=1
+  elif [ -x "$HOME/go/bin/golangci-lint.exe" ] || [ -x "$HOME/go/bin/golangci-lint" ]; then
+    (cd api && "$HOME/go/bin/golangci-lint" run ./...) || failed=1
+  else
+    echo "  golangci-lint not installed — falling back to go vet"
+    echo "  install: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest"
+    (cd api && go vet ./...) || failed=1
+  fi
+
+  echo "== python =="
+  local py
+  py="$(venv_python_win)"
+  if [ -n "$py" ]; then
+    (cd scraper && "$py" -m ruff check .) || failed=1
+  fi
+
+  echo "== dashboard =="
+  (cd dashboard && npm run --silent lint) || failed=1
+
+  if [ "$failed" -ne 0 ]; then
+    echo
+    echo "lint failed"
+    return 1
+  fi
+  echo
+  echo "lint clean"
+}
+
 cmd_logs() {
   case "${1:-all}" in
     scraper) tail -f "$LOG_DIR/scraper.log" "$LOG_DIR/scraper.err.log" ;;
@@ -181,8 +225,9 @@ case "${1:-}" in
   stop) cmd_stop ;;
   status) cmd_status ;;
   logs) shift; cmd_logs "${1:-}" ;;
+  lint) cmd_lint ;;
   *)
-    echo "Usage: ./dev {start|stop|status|logs [scraper|api|dashboard]}"
+    echo "Usage: ./dev {start|stop|status|lint|logs [scraper|api|dashboard]}"
     exit 1
     ;;
 esac

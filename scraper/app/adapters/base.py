@@ -1,5 +1,4 @@
 from abc import ABC, abstractmethod
-from typing import Optional
 
 import httpx
 
@@ -34,7 +33,7 @@ class SiteAdapter(ABC):
         html = self.fetch(url)
         return self.parse(html, url)
 
-    def parse_product(self, html: str, page_url: str) -> Optional[ProductDeal]:
+    def parse_product(self, html: str, page_url: str) -> ProductDeal | None:
         """Parse a single product's own page, for tracking one specific
         product rather than a whole deals listing. Not every adapter fits
         the simple fetch-then-parse shape this backs — Topocentras
@@ -43,6 +42,6 @@ class SiteAdapter(ABC):
         product's data), not one."""
         raise NotImplementedError
 
-    def scrape_product(self, url: str) -> Optional[ProductDeal]:
+    def scrape_product(self, url: str) -> ProductDeal | None:
         html = self.fetch(url)
         return self.parse_product(html, url)

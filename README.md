@@ -307,6 +307,30 @@ test: Varle's discount badge sometimes reads a flat euro amount off
 UI. `%` is required now — that case correctly returns no discount
 percentage instead of a wrong one.
 
+## Linting
+
+```sh
+./dev lint
+```
+
+Runs all three languages and reports them together rather than stopping
+at the first failure, so one run shows everything that needs fixing.
+Exits non-zero if any of them fail.
+
+- **Go** — `gofmt` plus [golangci-lint](https://golangci-lint.run/)
+  (`api/.golangci.yml`). Falls back to `go vet` with an install hint if
+  golangci-lint isn't present, so the command still works on a fresh
+  checkout. The config excludes `errcheck` on `defer x.Close()` (the
+  canonical idiom, with nothing useful to do with the error) and on test
+  files, where a failed stub write surfaces as the test failing anyway.
+- **Python** — [ruff](https://docs.astral.sh/ruff/), configured in
+  `scraper/pyproject.toml` (`pip install -e .[lint]`). The rule set is
+  spelled out rather than left to ruff's defaults, so an upgrade can't
+  silently change what counts as an error. `SIM108` is disabled on
+  purpose: it rewrites `if`/`else` blocks into inline ternaries, and this
+  project uses the explicit block form.
+- **Dashboard** — `oxlint` via `npm run lint`.
+
 ## Tests
 
 **Python** (`scraper/tests/`, pytest):
