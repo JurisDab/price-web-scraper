@@ -2,10 +2,12 @@ package scrapeservice
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
 	"pricetracker/internal/alert"
+	"pricetracker/internal/dealscore"
 	"pricetracker/internal/product"
 	"pricetracker/internal/scrapeclient"
 	"pricetracker/internal/snapshot"
@@ -16,10 +18,11 @@ type Service struct {
 	snapshots *snapshot.Repository
 	alerts    *alert.Repository
 	scraper   *scrapeclient.Client
+	dealScore *dealscore.Client // nil disables deal scoring entirely
 }
 
-func New(products *product.Repository, snapshots *snapshot.Repository, alerts *alert.Repository, scraper *scrapeclient.Client) *Service {
-	return &Service{products: products, snapshots: snapshots, alerts: alerts, scraper: scraper}
+func New(products *product.Repository, snapshots *snapshot.Repository, alerts *alert.Repository, scraper *scrapeclient.Client, dealScore *dealscore.Client) *Service {
+	return &Service{products: products, snapshots: snapshots, alerts: alerts, scraper: scraper, dealScore: dealScore}
 }
 
 func (s *Service) ScrapeProduct(ctx context.Context, id string) (snapshot.Snapshot, error) {
@@ -50,6 +53,15 @@ func (s *Service) ScrapeProduct(ctx context.Context, id string) (snapshot.Snapsh
 		}
 	}
 
+	if s.dealScore != nil && p.CurrentPrice != nil && result.Price < *p.CurrentPrice {
+		history, histErr := s.snapshots.ListByProduct(ctx, id, 100)
+		if histErr != nil {
+			log.Printf("scrapeservice: loading history for deal score, product %s: %v", id, histErr)
+		} else {
+			go s.evaluateDealScore(id, toPricePoints(history), result.Price)
+		}
+	}
+
 	snap, err := s.snapshots.Create(ctx, id, result.Price, result.Currency, result.InStock)
 	if err != nil {
 		return snapshot.Snapshot{}, err
@@ -64,4 +76,33 @@ func (s *Service) ScrapeProduct(ctx context.Context, id string) (snapshot.Snapsh
 	}
 
 	return snap, nil
+}
+
+// evaluateDealScore runs in its own goroutine with its own context — the
+// request that triggered it has usually already returned by the time the
+// local model answers. Every failure here is log-and-drop by design.
+func (s *Service) evaluateDealScore(productID string, history []dealscore.PricePoint, newPrice float64) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	verdict, err := s.dealScore.Evaluate(ctx, history, newPrice)
+	if err != nil {
+		log.Printf("scrapeservice: deal score for product %s: %v", productID, err)
+		return
+	}
+
+	message := fmt.Sprintf("Deal score %d/100: %s", verdict.Score, verdict.Message)
+	if _, err := s.alerts.CreateDealScore(ctx, productID, verdict.Score, message, &newPrice); err != nil {
+		log.Printf("scrapeservice: storing deal score alert for product %s: %v", productID, err)
+	}
+}
+
+// toPricePoints converts newest-first repository rows (ListByProduct's
+// ORDER BY scraped_at DESC) into the oldest-first series the prompt wants.
+func toPricePoints(history []snapshot.Snapshot) []dealscore.PricePoint {
+	points := make([]dealscore.PricePoint, len(history))
+	for i, h := range history {
+		points[len(history)-1-i] = dealscore.PricePoint{Price: h.Price, At: h.ScrapedAt}
+	}
+	return points
 }

@@ -13,6 +13,7 @@ import (
 	"pricetracker/internal/alert"
 	"pricetracker/internal/auth"
 	"pricetracker/internal/db"
+	"pricetracker/internal/dealscore"
 	"pricetracker/internal/product"
 	"pricetracker/internal/scheduler"
 	"pricetracker/internal/scrapeclient"
@@ -35,7 +36,7 @@ func main() {
 	snapshots := snapshot.NewRepository(pool)
 	alerts := alert.NewRepository(pool)
 	scraper := scrapeclient.New()
-	scrapeSvc := scrapeservice.New(products, snapshots, alerts, scraper)
+	scrapeSvc := scrapeservice.New(products, snapshots, alerts, scraper, dealscore.New())
 
 	sched := scheduler.New(products, scrapeSvc)
 	go sched.Run(ctx)

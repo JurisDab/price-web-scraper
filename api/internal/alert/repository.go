@@ -26,6 +26,16 @@ func (r *Repository) Create(ctx context.Context, productID, alertType, message s
 	return a, err
 }
 
+func (r *Repository) CreateDealScore(ctx context.Context, productID string, score int, message string, price *float64) (Alert, error) {
+	var a Alert
+	err := r.pool.QueryRow(ctx, `
+		INSERT INTO alerts (product_id, type, message, price, deal_score)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING `+selectColumns, productID, TypeDealScore, message, price, score,
+	).Scan(&a.ID, &a.ProductID, &a.Type, &a.Message, &a.Price, &a.DealScore, &a.CreatedAt, &a.ReadAt)
+	return a, err
+}
+
 func (r *Repository) ListByProduct(ctx context.Context, productID string, limit int) ([]Alert, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT `+selectColumns+`
