@@ -1,3 +1,13 @@
+// Package dealscore rates how good a product's new price is against its
+// own price history, and phrases that rating as a sentence for the
+// shopper — the judgment-based replacement for alert.PriceDropThresholdPct's
+// fixed cutoff.
+//
+// The split is deliberate: the 0-100 score is computed in Go (see
+// scoring.go), and a local LLM via Ollama writes only the accompanying
+// sentence. Everything here is best-effort — the caller treats any
+// failure (Ollama not installed, not running, model missing, malformed
+// output) as "no deal score this time", never as a scrape failure.
 package dealscore
 
 import (
@@ -5,9 +15,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
+	"io"
+	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,6 +27,7 @@ import (
 type Client struct {
 	baseURL    string
 	model      string
+	numGPU     int // -1 leaves the choice to Ollama
 	httpClient *http.Client
 }
 
@@ -25,11 +38,32 @@ func New() *Client {
 	}
 	model := os.Getenv("OLLAMA_MODEL")
 	if model == "" {
+		// 3B is enough now that the score is computed in Go: writing one
+		// sentence from an explicit tone instruction is well within it,
+		// even though it was hopeless at producing the number itself.
 		model = "llama3.2:3b"
 	}
+
+	// Unset by default: Ollama decides how many layers to offload, which
+	// is right on a healthy machine. OLLAMA_NUM_GPU=0 forces CPU — needed
+	// where the GPU path is broken (a mismatched CUDA build fails the
+	// request outright with "device kernel image is invalid" rather than
+	// falling back on its own).
+	numGPU := -1
+	if raw := os.Getenv("OLLAMA_NUM_GPU"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil {
+			numGPU = n
+		} else {
+			log.Printf("dealscore: ignoring unparseable OLLAMA_NUM_GPU=%q", raw)
+		}
+	}
+
 	return &Client{
-		baseURL:    baseURL,
-		model:      model,
+		baseURL: baseURL,
+		model:   model,
+		numGPU:  numGPU,
+		// The first call after startup also loads the model into memory,
+		// which on CPU can take most of a minute by itself.
 		httpClient: &http.Client{Timeout: 2 * time.Minute},
 	}
 }
@@ -57,12 +91,20 @@ type generateResponse struct {
 }
 
 func (c *Client) Evaluate(ctx context.Context, history []PricePoint, newPrice float64) (Verdict, error) {
+	analysis := Analyze(history, newPrice)
+
+	// Scoring should be reproducible, not creative.
+	options := map[string]any{"temperature": 0}
+	if c.numGPU >= 0 {
+		options["num_gpu"] = c.numGPU
+	}
+
 	body, err := json.Marshal(generateRequest{
 		Model:   c.model,
-		Prompt:  buildPrompt(history, newPrice),
+		Prompt:  buildPrompt(analysis),
 		Stream:  false,
 		Format:  "json",
-		Options: map[string]any{"temperature": 0},
+		Options: options,
 	})
 	if err != nil {
 		return Verdict{}, err
@@ -81,7 +123,10 @@ func (c *Client) Evaluate(ctx context.Context, history []PricePoint, newPrice fl
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return Verdict{}, fmt.Errorf("ollama returned %d", resp.StatusCode)
+		// Ollama puts the real cause in the body (a broken CUDA build,
+		// a model that isn't pulled); the status alone says nothing.
+		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return Verdict{}, fmt.Errorf("ollama returned %d: %s", resp.StatusCode, strings.TrimSpace(string(detail)))
 	}
 
 	var gen generateResponse
@@ -89,57 +134,26 @@ func (c *Client) Evaluate(ctx context.Context, history []PricePoint, newPrice fl
 		return Verdict{}, fmt.Errorf("decoding ollama response: %w", err)
 	}
 
-	return parseVerdict(gen.Response)
+	message, err := parseVerdict(gen.Response)
+	if err != nil {
+		return Verdict{}, err
+	}
+	return Verdict{Score: analysis.Score, Message: message}, nil
 }
 
-func buildPrompt(history []PricePoint, newPrice float64) string {
-	var b strings.Builder
-	b.WriteString("You judge whether a product's new price is a genuine deal, based on its price history.\n\n")
-	b.WriteString("Price history in EUR, oldest first:\n")
-
-	lowest := math.Inf(1)
-	highest := math.Inf(-1)
-	sum := 0.0
-	for _, p := range history {
-		fmt.Fprintf(&b, "%s: %.2f\n", p.At.Format("2006-01-02"), p.Price)
-		lowest = math.Min(lowest, p.Price)
-		highest = math.Max(highest, p.Price)
-		sum += p.Price
-	}
-
-	fmt.Fprintf(&b, "\nNew price just observed: %.2f\n", newPrice)
-	if len(history) > 0 {
-		days := int(history[len(history)-1].At.Sub(history[0].At).Hours()/24) + 1
-		fmt.Fprintf(&b, "Summary: %d observations over %d days, lowest %.2f, highest %.2f, average %.2f.\n",
-			len(history), days, lowest, highest, sum/float64(len(history)))
-	}
-
-	b.WriteString("\nConsider how rare this price is historically, whether prices have been volatile ")
-	b.WriteString("(a brief dip that may rebound) or stable, and how large the saving really is.\n")
-	b.WriteString(`Reply with JSON only: {"score": S, "verdict": "V"} where S is an integer 0-100 `)
-	b.WriteString("(0 = not a deal, 50 = ordinary discount, 100 = exceptional and historically rare) ")
-	b.WriteString("and V is one short sentence of practical advice for a shopper.")
-	return b.String()
-}
-
-func parseVerdict(raw string) (Verdict, error) {
+// parseVerdict pulls the sentence out of the model's JSON reply. The
+// score is not read from the model at all — it is computed in Go.
+func parseVerdict(raw string) (string, error) {
 	var out struct {
-		Score   float64 `json:"score"`
-		Verdict string  `json:"verdict"`
+		Verdict string `json:"verdict"`
 	}
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return Verdict{}, fmt.Errorf("model output was not the expected JSON: %w", err)
-	}
-	if strings.TrimSpace(out.Verdict) == "" {
-		return Verdict{}, fmt.Errorf("model output had no verdict")
+		return "", fmt.Errorf("model output was not the expected JSON: %w", err)
 	}
 
-	score := int(math.Round(out.Score))
-	if score < 0 {
-		score = 0
+	verdict := strings.TrimSpace(out.Verdict)
+	if verdict == "" {
+		return "", fmt.Errorf("model output had no verdict")
 	}
-	if score > 100 {
-		score = 100
-	}
-	return Verdict{Score: score, Message: strings.TrimSpace(out.Verdict)}, nil
+	return verdict, nil
 }

@@ -9,6 +9,7 @@
   --gridline: #e1e0d9;
   --axis: #c3c2b7;
   --series-1: #2a78d6;
+  --series-2: #8255c4;
   --status-good: #0ca30c;
   --status-warning: #fab219;
   --status-critical: #d03b3b;
@@ -30,6 +31,7 @@
     --gridline: #2c2c2a;
     --axis: #383835;
     --series-1: #3987e5;
+    --series-2: #a07ae0;
   }
 }
 

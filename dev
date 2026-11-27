@@ -44,6 +44,22 @@ SCRAPER_PORT=8000
 API_PORT=8080
 DASHBOARD_PORT=5173
 
+# Forwarded to the API rather than hardcoded, since the right values are
+# machine-specific: OLLAMA_NUM_GPU=0 is needed where the CUDA build is
+# broken, and pointless where it isn't. Unset vars are simply not passed,
+# leaving the API's own defaults in place.
+#   OLLAMA_NUM_GPU=0 ./dev start
+ollama_env_for_powershell() {
+  local out=""
+  for name in OLLAMA_URL OLLAMA_MODEL OLLAMA_NUM_GPU; do
+    local value="${!name:-}"
+    if [ -n "$value" ]; then
+      out="${out}\$env:${name}='${value}';"
+    fi
+  done
+  echo "$out"
+}
+
 venv_python_win() {
   if [ -f "$ROOT_DIR/scraper/.venv/Scripts/python.exe" ]; then
     echo "${WIN_ROOT}/scraper/.venv/Scripts/python.exe"
@@ -112,7 +128,7 @@ cmd_start() {
       exit 1
     fi
     echo "Starting API..."
-    start_detached "${WIN_ROOT}/.dev/api-bin.exe" "" "${WIN_ROOT}/api" "api" "\$env:DATABASE_URL='${DATABASE_URL}';"
+    start_detached "${WIN_ROOT}/.dev/api-bin.exe" "" "${WIN_ROOT}/api" "api" "\$env:DATABASE_URL='${DATABASE_URL}';$(ollama_env_for_powershell)"
   fi
 
   if is_port_open "$DASHBOARD_PORT"; then

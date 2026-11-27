@@ -2,7 +2,6 @@ package scrapeservice
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"time"
 
@@ -91,8 +90,9 @@ func (s *Service) evaluateDealScore(productID string, history []dealscore.PriceP
 		return
 	}
 
-	message := fmt.Sprintf("Deal score %d/100: %s", verdict.Score, verdict.Message)
-	if _, err := s.alerts.CreateDealScore(ctx, productID, verdict.Score, message, &newPrice); err != nil {
+	// The score goes in its own column, not the message — the dashboard
+	// renders it as a badge, so repeating it in the text would duplicate it.
+	if _, err := s.alerts.CreateDealScore(ctx, productID, verdict.Score, verdict.Message, &newPrice); err != nil {
 		log.Printf("scrapeservice: storing deal score alert for product %s: %v", productID, err)
 	}
 }

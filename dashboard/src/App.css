@@ -309,6 +309,48 @@ section h2 {
   border-left-color: var(--series-1);
 }
 
+.alert-deal_score {
+  border-left-color: var(--series-2);
+}
+
+.deal-score-badge {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.deal-score-max {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.7;
+}
+
+.deal-score-strong {
+  background: color-mix(in srgb, var(--status-good) 15%, transparent);
+  color: var(--status-good);
+}
+
+.deal-score-moderate {
+  background: color-mix(in srgb, var(--status-warning) 20%, transparent);
+  color: color-mix(in srgb, var(--status-warning) 70%, black);
+}
+
+.deal-score-weak {
+  background: color-mix(in srgb, var(--text-muted) 15%, transparent);
+  color: var(--text-muted);
+}
+
+/* The amber is darkened for contrast on a light surface; on dark it has
+   to go the other way or the text disappears into the background. */
+@media (prefers-color-scheme: dark) {
+  .deal-score-moderate {
+    color: color-mix(in srgb, var(--status-warning) 85%, white);
+  }
+}
+
 .alert-type-tag {
   font-weight: 600;
   font-size: 12px;

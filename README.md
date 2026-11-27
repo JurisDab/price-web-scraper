@@ -334,13 +334,28 @@ cd scraper
 
 ```sh
 cd api
-go test ./...
+go test ./... -p 1
 ```
 
+`-p 1` runs packages serially. Without it, four packages spin up Postgres
+containers at once and Docker Desktop intermittently fails to start them
+— a flake that looks like a real test failure but isn't. If containers
+still fail to start with a reaper error, `TESTCONTAINERS_RYUK_DISABLED=true`
+skips Testcontainers' cleanup container.
+
 - `alert/detect_test.go`, `scheduler/scheduler_test.go`,
-  `scrapeclient/client_test.go` — plain unit tests for pure logic (alert
-  rules, domain-grouping, HTTP request/response shape via a mocked
-  server). No network, no DB.
+  `scrapeclient/client_test.go`, `dealscore/dealscore_test.go` — plain
+  unit tests for pure logic (alert rules, domain-grouping, HTTP
+  request/response shape via a mocked server, deal-score banding and
+  prompt construction). No network, no DB.
+- `dealscore/live_test.go` — **integration test against a real local
+  Ollama**, same reasoning as the scraper's live-site tests: a mocked
+  model would return whatever it was told to and prove nothing about
+  whether the prompt works. Skips rather than fails when Ollama isn't
+  running. It asserts the things that actually broke in practice — that
+  the verdict isn't the prompt's own example echoed back, that it doesn't
+  contradict the facts it was given, and that an excellent price and a
+  trivial one don't produce the same sentence.
 - `product/repository_test.go`, `snapshot/repository_test.go`,
   `alert/repository_test.go`, `auth/repository_test.go` — **integration
   tests via [Testcontainers](https://testcontainers.com/)**
@@ -354,13 +369,76 @@ go test ./...
   user's `Get`/`List` genuinely cannot see or return another user's data,
   not just "the code compiles."
 
+## Deal score
+
+`api/internal/dealscore` rates a price drop 0-100 against the product's own
+history and writes it as a `deal_score` alert, with a one-sentence verdict
+for the shopper. It runs on any real drop — not gated behind the fixed 5%
+`price_drop` threshold, since replacing that arbitrary cutoff is the point
+of it.
+
+**The score is computed in Go; the LLM only writes the sentence.** That
+split wasn't the original plan — it's what the live tests forced. Asking a
+local model to produce the number failed in a different way each time:
+
+- `llama3.2:3b` inverted the scale outright, scoring a 52% drop below a
+  flat history as **0/100** and a 1% dip on a volatile one as **80/100** —
+  it was pattern-matching words like "volatile" rather than comparing
+  values.
+- Rewriting the prompt as ordered steps with a `{"verdict": "V"}` template
+  got back a verdict of literally `"V"`.
+- Replacing that with a filled-in example got the example copied back
+  verbatim — the same score and sentence for every input. The tests
+  *passed* on this, because the copied score happened to fall inside both
+  assertion ranges. There's now an explicit guard against echoed output.
+- `qwen2.5:7b` differentiated correctly but undershot its own stated band,
+  and told the shopper a genuine all-time low was "not the lowest price
+  seen" — contradicting the facts in its own prompt.
+
+Banding is arithmetic, so it belongs in code where it's deterministic and
+unit-testable; the model gets the part it's actually good at. Scoring is
+monotonic by test (a bigger drop can never score lower), and a trivial dip
+that technically sets a record low still scores low — a cent off a price
+that bounces anyway is noise, not news.
+
+Moving the number into Go also moved the model requirement back down: the
+7B pulled to fix the scoring is no longer needed, and `llama3.2:3b` — the
+one that had been hopeless at producing a score — writes the sentence
+perfectly well. That's the default.
+
+The prompt states every comparison in words ("48% CHEAPER") so the model
+never does arithmetic, forbids the specific factual claim that doesn't
+apply, and states the required tone outright rather than handing over a
+number and hoping. That last one mattered: given just "rated 13 out of
+100", the model wrote "Absolutely the best deal you'll find" — the same
+sentence it gave a 97.
+
+Configured by env: `OLLAMA_URL`, `OLLAMA_MODEL` (default `llama3.2:3b`),
+and `OLLAMA_NUM_GPU`. `./dev start` forwards all three when set, so on a
+machine needing one:
+
+```sh
+OLLAMA_NUM_GPU=0 ./dev start
+```
+
+`OLLAMA_NUM_GPU` exists because this machine's CUDA build is broken —
+Ollama fails the request outright with "device kernel image is invalid"
+rather than falling back, and `0` forces CPU. Unset, Ollama decides for
+itself, which is right on a healthy machine.
+
+One gotcha worth knowing on this machine specifically: another project's
+`expense-tracker-ollama` container publishes `0.0.0.0:11434` and shadows
+the native Ollama on `127.0.0.1:11434` whenever Docker is running, so the
+model actually serving requests may not be the one `ollama list` shows.
+If a model 404s despite being listed, that's why.
+
+Everything is best-effort: Ollama missing, down, or returning nonsense is
+logged and skipped, never a scrape failure. The call runs in a detached
+goroutine, since CPU inference takes tens of seconds and neither a
+dashboard click nor a scheduler sweep should wait on it.
+
 ## What's not yet implemented
 
-- **LLM deal-score** — a follow-up to alert logic: instead of (or
-  alongside) fixed thresholds, feed price history to a local LLM (Ollama)
-  for a "genuine deal vs. noise" verdict. Needs Ollama running + prompt
-  design; deliberately scoped as a separate step after plain thresholds
-  are working.
 - **docker-compose for the full stack** — currently only runs Postgres;
   doesn't yet build/run the Go API, the Python service, or the dashboard
   together.
