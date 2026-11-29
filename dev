@@ -1,30 +1,4 @@
 #!/usr/bin/env bash
-# Dev control script: Postgres (Docker) plus the scraper (FastAPI), API
-# (Go), and dashboard (Vite) as background processes.
-#
-# Processes are tracked by the port they listen on, not by PID: on Windows,
-# bash's `$!` under Git Bash/MSYS does not reliably correspond to the real
-# Win32 PID of a spawned child (go run, npm run, npx all launch the real
-# server as a separate process), so PID-based tracking silently fails to
-# kill everything. Port-based lookup via `netstat` + `taskkill /T` is what
-# actually works here.
-#
-# Services are launched via PowerShell's Start-Process rather than bash
-# `&`: a plain `&` job stays attached to the invoking console on Windows,
-# so closing that terminal kills it even though it was backgrounded —
-# Start-Process creates a genuinely independent process. It also means
-# *PowerShell* resolves executable names like `go`/`npm.cmd`, not bash —
-# bash's own translated view of PATH and PowerShell's aren't always the
-# same thing on Windows, which is why a tool `where.exe` finds fine can
-# still come back "not found" to bash's own PATH search.
-#
-# Usage:
-#   ./dev start     Start Postgres + scraper + API + dashboard
-#   ./dev stop      Stop everything (Postgres left running — see below)
-#   ./dev status    Show what's running
-#   ./dev lint      Lint Go, Python and the dashboard
-#   ./dev logs [scraper|api|dashboard]   Tail logs (default: all)
-
 set -u
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,10 +19,8 @@ SCRAPER_PORT=8000
 API_PORT=8080
 DASHBOARD_PORT=5173
 
-# Forwarded to the API rather than hardcoded, since the right values are
-# machine-specific: OLLAMA_NUM_GPU=0 is needed where the CUDA build is
-# broken, and pointless where it isn't. Unset vars are simply not passed,
-# leaving the API's own defaults in place.
+# Forwarded rather than hardcoded — the right values are machine-specific.
+# Unset vars aren't passed, leaving the API's own defaults.
 #   OLLAMA_NUM_GPU=0 ./dev start
 ollama_env_for_powershell() {
   local out=""
@@ -168,9 +140,7 @@ cmd_status() {
   if is_port_open "$DASHBOARD_PORT"; then echo "  dashboard: running on :$DASHBOARD_PORT"; else echo "  dashboard: stopped"; fi
 }
 
-# Runs every language's linter and reports them together rather than
-# stopping at the first failure — one run should show everything that
-# needs fixing, not just whichever language happens to be checked first.
+# Runs all three linters before failing, so one run shows everything.
 cmd_lint() {
   local failed=0
 

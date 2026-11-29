@@ -8,16 +8,10 @@ import (
 	"time"
 )
 
-// Integration test against a real local Ollama, in the same spirit as the
-// scraper's live-site tests: a mocked model would return whatever we told
-// it to and prove nothing about whether the prompt actually produces a
-// usable sentence. Skips (not fails) when Ollama isn't running, since
-// it's an optional local dependency.
-//
-// The score is not asserted here — it's computed in Go and covered by the
-// deterministic tests. What's checked is the part the model owns: that it
-// writes its own sentence, and that the sentence doesn't contradict the
-// facts it was given.
+// Hits a real local Ollama, like the scraper's live-site tests: a mocked
+// model would return whatever it was told to and prove nothing about the
+// prompt. Skips when Ollama isn't running. Only the sentence is asserted
+// — the score is computed in Go and covered by the deterministic tests.
 func TestEvaluateAgainstLocalOllama(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping live Ollama test in short mode")
@@ -30,11 +24,9 @@ func TestEvaluateAgainstLocalOllama(t *testing.T) {
 
 	base := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 
-	// Collected across subtests: an excellent price and a trivial one
-	// must not produce the same sentence. Checking the two against each
-	// other catches tone failures that no keyword list reliably does —
-	// the model once sold a 13/100 price as "Absolutely the best deal
-	// you'll find", wording that slipped past a blocklist entirely.
+	// Compared at the end: an excellent price and a trivial one must not
+	// yield the same sentence. Catches tone failures a keyword blocklist
+	// misses, which is how "best deal you'll find" once passed for a 13.
 	verdicts := map[string]string{}
 
 	t.Run("all-time low is not described as having been cheaper", func(t *testing.T) {
@@ -54,8 +46,7 @@ func TestEvaluateAgainstLocalOllama(t *testing.T) {
 		assertOwnWords(t, v.Message)
 		verdicts["excellent"] = v.Message
 
-		// The failure this whole redesign came from: the model told the
-		// user a genuine all-time low was "not the lowest price seen".
+		// The failure this redesign came from.
 		lower := strings.ToLower(v.Message)
 		for _, contradiction := range []string{
 			"not the lowest",
@@ -102,9 +93,8 @@ func TestEvaluateAgainstLocalOllama(t *testing.T) {
 	}
 }
 
-// assertOwnWords guards against a false pass: a weak model may echo the
-// prompt's example instead of writing anything. That once produced an
-// identical verdict for every case while the assertions still passed.
+// A weak model echoing the prompt's example once passed every
+// assertion while judging nothing.
 func assertOwnWords(t *testing.T, message string) {
 	t.Helper()
 	if message == exampleVerdict {

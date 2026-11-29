@@ -1,7 +1,3 @@
-"""Integration tests against the real live site — see test_varle.py for why
-fixtures aren't used here.
-"""
-
 from app.adapters.skytech import SkytechAdapter
 
 

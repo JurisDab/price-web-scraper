@@ -1,9 +1,3 @@
-"""One-off investigation tool: load a page in a real browser and log every
-XHR/fetch request it makes, to find the JSON API backing a JS-rendered
-product grid. Not part of the adapter pipeline — throwaway by design.
-
-Usage: python scripts/capture_requests.py <url>
-"""
 import sys
 
 from playwright.sync_api import sync_playwright

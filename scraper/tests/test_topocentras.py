@@ -1,8 +1,3 @@
-"""Integration tests against the real live GraphQL API — see test_varle.py
-for why frozen fixtures aren't used elsewhere in this suite; the reasoning
-applies just as much to a scraped API response as to scraped HTML.
-"""
-
 from app.adapters.topocentras import TopocentrasAdapter, catalog_url
 
 HOME_APPLIANCES_CATEGORY_ID = 510

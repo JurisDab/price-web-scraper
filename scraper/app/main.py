@@ -85,10 +85,8 @@ def listings(site_type: str) -> list[DealResponse]:
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"listing scrape failed: {exc}") from exc
 
-    # Same reason as /scrape: Decimal (ProductDeal's price type, for exact
-    # arithmetic while scraping) serializes to JSON as a string, which
-    # Go's float64 can't unmarshal — this response model converts to plain
-    # floats, matching the wire format Go actually expects.
+    # Decimal serializes to JSON as a string, which Go's float64 can't
+    # unmarshal — hence the conversion to plain floats here.
     responses = []
     for d in deals:
         old_price = None

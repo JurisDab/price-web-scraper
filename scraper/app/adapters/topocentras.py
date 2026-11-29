@@ -9,16 +9,11 @@ from app.pricing import compute_discount_pct
 BASE_URL = "https://www.topocentras.lt/"
 MEDIA_BASE = "https://www.topocentras.lt/media/catalog/product/"
 
-# Topocentras is a headless Magento 2 storefront (React frontend, GraphQL
-# backend) — there's no server-rendered HTML to parse. Its category pages
-# call this named/persisted GraphQL query client-side to fetch product data;
-# found by watching real network traffic with Playwright (see
-# scripts/capture_requests.py), then confirmed to work identically over
-# plain curl with no cookies/session needed. So the `url` this adapter
-# expects is the getCatalog query URL itself, not the human-facing category
-# page — a deliberate exception to the "url = page the user tracks" pattern
-# the other adapters follow, unavoidable given there's no HTML page to point
-# at. category IDs are found the same way (Playwright + network capture).
+# Topocentras is a headless Magento 2 storefront with no server-rendered
+# HTML, so this adapter calls the GraphQL query its own frontend uses. The
+# `url` it takes is therefore that query, not a page a person would browse
+# to — unlike every other adapter. Category IDs and the query itself were
+# found with scripts/capture_requests.py; see "Adapters" in the README.
 def catalog_url(category_id: int, page_size: int = 40, current_page: int = 1) -> str:
     form_vars = json.dumps({"sort": "bestsellers", "filters": {}}, separators=(",", ":"))
     variables = json.dumps(
@@ -118,9 +113,7 @@ class TopocentrasAdapter(SiteAdapter):
 if __name__ == "__main__":
     import sys
 
-    # Buitinė technika namams (Home appliances), categoryId 510 — found via
-    # scripts/capture_requests.py against https://www.topocentras.lt/buitine-technika.html
-    category_id = 510
+    category_id = 510  # Buitinė technika namams (home appliances)
     if len(sys.argv) > 1:
         category_id = int(sys.argv[1])
     url = catalog_url(category_id, page_size=5)

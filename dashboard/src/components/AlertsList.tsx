@@ -12,8 +12,7 @@ const TYPE_LABEL: Record<Alert["type"], string> = {
   deal_score: "Deal score",
 };
 
-// Bands, not a gradient: the model's score is a rough judgment, so three
-// coarse buckets read more honestly than implying 73 vs 76 is meaningful.
+// Coarse bands, since 73 vs 76 isn't a meaningful difference.
 function dealScoreBand(score: number): string {
   if (score >= 70) return "deal-score-strong";
   if (score >= 40) return "deal-score-moderate";

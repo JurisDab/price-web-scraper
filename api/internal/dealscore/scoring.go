@@ -6,29 +6,16 @@ import (
 	"strings"
 )
 
-// Scoring lives in Go, not in the prompt. Every failure observed while
-// building this was the model doing arithmetic or rule-following:
-// llama3.2:3b inverted the scale outright (a 52% drop scored 0, a 1% dip
-// scored 80), then echoed the prompt's own example back; qwen2.5:7b
-// differentiated correctly but undershot its own stated band and told the
-// user a price was "not the lowest seen" when it was an all-time low.
-// Banding is plain arithmetic, so it belongs in code where it is
-// deterministic and unit-testable — the model is left the part it is
-// actually good at, writing the sentence.
+// Scoring is done here rather than by the model, which proved unreliable
+// at it — see "Deal score" in the README.
 const (
-	// Below this much off the average, a drop is noise rather than news.
 	triviallySmallDropPct = 5.0
-	// Above this, the drop is treated as a major one.
-	majorDropPct = 25.0
-
-	scoreNoHistory = 50
-	// Awarded on top of the band when the price also beats every price
-	// previously recorded.
-	cheapestEverBonus = 15
+	majorDropPct          = 25.0
+	cheapestEverBonus     = 15
+	scoreNoHistory        = 50
 )
 
-// Analysis is the deterministic view of a price against its history:
-// every number the score depends on, plus the score itself.
+// Analysis is every number the score depends on, plus the score itself.
 type Analysis struct {
 	NewPrice      float64
 	PreviousPrice float64
@@ -74,11 +61,9 @@ func Analyze(history []PricePoint, newPrice float64) Analysis {
 	return a
 }
 
-// scoreFor maps the drop against the average onto a 0-100 band, scaling
-// within each band so two different drops don't collapse to one number.
-// The cheapest-ever bonus deliberately does not apply to a trivial drop:
-// shaving a cent off a price that bounces around anyway is still noise,
-// even though it technically sets a new low.
+// The cheapest-ever bonus deliberately skips a trivial drop: shaving a
+// cent off a price that bounces around anyway is noise, even though it
+// technically sets a new low.
 func scoreFor(dropVsAveragePct float64, isCheapestEver bool) int {
 	var score float64
 
@@ -101,9 +86,6 @@ func scoreFor(dropVsAveragePct float64, isCheapestEver bool) int {
 	return clamp(int(math.Round(score)))
 }
 
-// scale maps v from [inLow, inHigh] onto [outLow, outHigh], clamped at
-// both ends so inputs outside the range can't push the result past the
-// band it belongs to.
 func scale(v, inLow, inHigh, outLow, outHigh float64) float64 {
 	if inHigh <= inLow {
 		return outLow
@@ -123,9 +105,8 @@ func clamp(score int) int {
 	return score
 }
 
-// buildPrompt asks only for the sentence. The score is already decided
-// and is passed in as context so the wording agrees with it, and every
-// comparison is stated in words so the model never has to derive one.
+// buildPrompt asks only for the sentence; the score is already decided.
+// Comparisons are stated in words so the model never derives one itself.
 func buildPrompt(a Analysis) string {
 	var b strings.Builder
 
@@ -161,12 +142,8 @@ func buildPrompt(a Analysis) string {
 	return b.String()
 }
 
-// toneInstruction spells out the required tone rather than handing the
-// model a number and trusting it to infer one. Given just "rated 13 out
-// of 100", qwen2.5:7b wrote "Absolutely the best deal you'll find" —
-// identical to what it wrote for a 97. The cheapest-ever framing made it
-// worse: a barely-lower price is still technically a record low, and
-// that fact alone was enough to produce a rave.
+// Handed only the score, models inferred the tone backwards — a 13 got
+// the same rave as a 97 — so it's stated outright instead.
 func toneInstruction(a Analysis) string {
 	if !a.HasHistory {
 		return "TONE: neutral. Say there is not enough price history yet to judge whether this price is good."
@@ -184,10 +161,9 @@ func toneInstruction(a Analysis) string {
 	}
 }
 
-// The example is filled in rather than a placeholder: given {"verdict":
-// "V"} as a template, a model returned a verdict of literally "V". It is
-// a const so the live test can detect the opposite failure — a model that
-// copies the example back instead of writing its own.
+// Filled in rather than a placeholder: given {"verdict": "V"}, a model
+// returned a verdict of literally "V". Shared with the live test, which
+// fails if the model copies it back instead of writing its own.
 const exampleVerdict = "A solid discount, though it has been cheaper before."
 
 var responseFormat = fmt.Sprintf(`Reply with JSON only, no other text, in exactly this shape:
@@ -195,8 +171,6 @@ var responseFormat = fmt.Sprintf(`Reply with JSON only, no other text, in exactl
 
 Write your own sentence. Do not copy the example.`, exampleVerdict)
 
-// describeChange states a comparison in words so the model never has to
-// derive the direction or the magnitude itself.
 func describeChange(newPrice, reference float64) string {
 	if reference <= 0 {
 		return "not comparable"

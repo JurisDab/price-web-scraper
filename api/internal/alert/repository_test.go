@@ -33,9 +33,8 @@ func TestCreateDealScorePersistsTheScore(t *testing.T) {
 		t.Errorf("DealScore = %v, want 97", created.DealScore)
 	}
 
-	// Read it back rather than trusting the INSERT's RETURNING alone:
-	// deal_score is the one column the other alert types never set, so
-	// a round trip is what proves it actually persisted.
+	// Read back rather than trusting RETURNING: deal_score is the one
+	// column no other alert type sets.
 	list, err := alerts.ListByProduct(ctx, p.ID, 10)
 	if err != nil {
 		t.Fatalf("ListByProduct: %v", err)

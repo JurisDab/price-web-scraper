@@ -88,9 +88,8 @@ class SkytechAdapter(SiteAdapter):
         if old_price_el is not None:
             old_price = parse_price_text(old_price_el.get_text(strip=True))
 
-        # Scoped to div.product-info specifically: there's a second,
-        # unrelated div.kiekis elsewhere on the page (the cart quantity
-        # selector widget) that would otherwise be matched instead.
+        # Scoped to div.product-info: a second div.kiekis (the cart
+        # quantity widget) would otherwise match first.
         in_stock = None
         qty_el = soup.select_one("div.product-info div.kiekis span.val")
         if qty_el is not None:

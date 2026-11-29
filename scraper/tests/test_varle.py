@@ -1,10 +1,3 @@
-"""Integration tests: hit the real live site, not saved fixtures. A frozen
-HTML snapshot would keep "passing" after Varle changes its markup, which
-defeats the point of testing a scraper — so these are slower and can fail
-for reasons outside the code (site down, redesign), but that's the more
-honest signal for this kind of code.
-"""
-
 from app.adapters.varle import VarleAdapter
 
 

@@ -222,9 +222,8 @@ func TestBuildPromptWhenNotCheapestEver(t *testing.T) {
 }
 
 func TestToneTracksScore(t *testing.T) {
-	// The tone is stated outright rather than inferred from the number:
-	// handed just "rated 13 out of 100", the model wrote "Absolutely the
-	// best deal you'll find" — the same sentence it gave a 97.
+	// Stated outright because models inferred it backwards from the
+	// number alone, giving a 13 the same rave as a 97.
 	tests := []struct {
 		name     string
 		analysis Analysis
@@ -264,9 +263,8 @@ func TestToneTracksScore(t *testing.T) {
 }
 
 func TestLowScoreNeverAsksForPraise(t *testing.T) {
-	// A barely-lower price is still technically a record low, and that
-	// fact alone was enough to make the model rave about it. The low
-	// score must win over the all-time-low framing.
+	// A barely-lower price is still technically a record low; the low
+	// score must win over that framing in the prompt.
 	base := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	history := []PricePoint{
 		{Price: 52.00, At: base},

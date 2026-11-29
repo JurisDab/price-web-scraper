@@ -77,9 +77,8 @@ func (s *Service) ScrapeProduct(ctx context.Context, id string) (snapshot.Snapsh
 	return snap, nil
 }
 
-// evaluateDealScore runs in its own goroutine with its own context — the
-// request that triggered it has usually already returned by the time the
-// local model answers. Every failure here is log-and-drop by design.
+// Runs with its own context: the request that triggered it has usually
+// returned by the time the local model answers. Failures are dropped.
 func (s *Service) evaluateDealScore(productID string, history []dealscore.PricePoint, newPrice float64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -90,15 +89,14 @@ func (s *Service) evaluateDealScore(productID string, history []dealscore.PriceP
 		return
 	}
 
-	// The score goes in its own column, not the message — the dashboard
-	// renders it as a badge, so repeating it in the text would duplicate it.
+	// Score goes in its own column, not the message: the dashboard
+	// renders it as a badge.
 	if _, err := s.alerts.CreateDealScore(ctx, productID, verdict.Score, verdict.Message, &newPrice); err != nil {
 		log.Printf("scrapeservice: storing deal score alert for product %s: %v", productID, err)
 	}
 }
 
-// toPricePoints converts newest-first repository rows (ListByProduct's
-// ORDER BY scraped_at DESC) into the oldest-first series the prompt wants.
+// ListByProduct returns newest-first; the prompt wants oldest-first.
 func toPricePoints(history []snapshot.Snapshot) []dealscore.PricePoint {
 	points := make([]dealscore.PricePoint, len(history))
 	for i, h := range history {

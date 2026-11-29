@@ -1,13 +1,3 @@
-// Package dealscore rates how good a product's new price is against its
-// own price history, and phrases that rating as a sentence for the
-// shopper — the judgment-based replacement for alert.PriceDropThresholdPct's
-// fixed cutoff.
-//
-// The split is deliberate: the 0-100 score is computed in Go (see
-// scoring.go), and a local LLM via Ollama writes only the accompanying
-// sentence. Everything here is best-effort — the caller treats any
-// failure (Ollama not installed, not running, model missing, malformed
-// output) as "no deal score this time", never as a scrape failure.
 package dealscore
 
 import (
@@ -38,17 +28,13 @@ func New() *Client {
 	}
 	model := os.Getenv("OLLAMA_MODEL")
 	if model == "" {
-		// 3B is enough now that the score is computed in Go: writing one
-		// sentence from an explicit tone instruction is well within it,
-		// even though it was hopeless at producing the number itself.
+		// 3B is enough for writing one sentence, though it was hopeless
+		// at producing the score itself.
 		model = "llama3.2:3b"
 	}
 
-	// Unset by default: Ollama decides how many layers to offload, which
-	// is right on a healthy machine. OLLAMA_NUM_GPU=0 forces CPU — needed
-	// where the GPU path is broken (a mismatched CUDA build fails the
-	// request outright with "device kernel image is invalid" rather than
-	// falling back on its own).
+	// Unset leaves the choice to Ollama. 0 forces CPU, needed where a
+	// mismatched CUDA build fails the request instead of falling back.
 	numGPU := -1
 	if raw := os.Getenv("OLLAMA_NUM_GPU"); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil {
@@ -141,8 +127,7 @@ func (c *Client) Evaluate(ctx context.Context, history []PricePoint, newPrice fl
 	return Verdict{Score: analysis.Score, Message: message}, nil
 }
 
-// parseVerdict pulls the sentence out of the model's JSON reply. The
-// score is not read from the model at all — it is computed in Go.
+// Any score in the reply is ignored; it's computed in Go.
 func parseVerdict(raw string) (string, error) {
 	var out struct {
 		Verdict string `json:"verdict"`
